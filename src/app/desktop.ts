@@ -4,6 +4,8 @@
  * first and keeps its browser path.
  */
 
+import type { Collection } from '../practice/catalog'
+import type { DailyDay } from '../songs/scoreServerTypes'
 import type { ScoreScan } from '@/songs/scoreLibraryTypes'
 
 export interface NativeMdxInfo {
@@ -75,6 +77,12 @@ export interface DesktopBridge {
     onInput(cb: (data: Float32Array, rate: number) => void): () => void
   }
   /** 谱库 (0.29.0): the score folder the student chose, read only. Paths are relative to it, with '/'. */
+  music?: {
+    revision(): Promise<number>
+    list(refresh?: boolean): Promise<Collection>
+    folders(id?: string): Promise<boolean>
+    daily(): Promise<{ prefix: string; days: DailyDay[] }>
+  }
   scores: {
     root(): Promise<string | null>
     pickRoot(): Promise<string | null>

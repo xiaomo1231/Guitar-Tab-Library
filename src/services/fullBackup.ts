@@ -197,6 +197,7 @@ export async function restoreFullBackup(file: Blob): Promise<void> {
     names.map((n) => db.table(n)),
     async () => {
       for (const n of names) {
+        if((n==='practice'||n==='practiceAudio')&&!decoded[n])continue
         await db.table(n).clear()
         const rows = decoded[n]
         if (rows?.length) await db.table(n).bulkPut(rows)

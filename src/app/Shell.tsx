@@ -1,6 +1,8 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { isAdmin } from '@/services/adminMode'
 import {
+  CalendarDays,
+  ChartNoAxesCombined,
   Activity,
   BookOpen,
   Headphones,
@@ -33,22 +35,28 @@ import { BrandMark } from '@/widgets/brand/BrandMark'
 import { cn } from '@/shared/lib/utils'
 import { VuBar } from '@/widgets/meter/VuBar'
 
-const NAV = [
-  { to: '/camp', label: '训练营', icon: Activity },
-  { to: '/pitch', label: '音准矫正', icon: Target },
-  { to: '/course', label: '课程', icon: BookOpen },
+const MAIN = [
+  { to: '/today', label: '今日练习', icon: CalendarDays },
+  { to: '/course', label: '乐理课堂', icon: BookOpen },
+  { to: '/music', label: '我的谱库', icon: FolderOpen },
+  { to: '/bass', label:'贝斯工坊', icon:Guitar },
   { to: '/guitar', label: '吉他工坊', icon: Guitar },
+  { to: '/camp', label: '听练训练营', icon: Activity },
+  { to: '/growth', label: '成长记录', icon: ChartNoAxesCombined },
+  { to: '/tuner', label: '调音器与音域', icon: SlidersHorizontal },
+  { to: '/settings', label: '设置', icon: Settings },
+]
+const NAV = [
+  { to: '/pitch', label: '音准矫正', icon: Target },
   { to: '/studio', label: '作曲台', icon: PenLine },
   { to: '/songs', label: '曲库', icon: ListMusic },
-  { to: '/sheets', label: '我的谱子', icon: FileMusic },
-  { to: '/scores', label: '谱库', icon: FolderOpen },
+  { to: '/sheets', label: '手动导入', icon: FileMusic },
+  { to: '/scores', label: '经典谱库', icon: FolderOpen },
   { to: '/library', label: '歌曲库', icon: Library },
   { to: '/mixing', label: '后期课堂', icon: Headphones },
   { to: '/sing', label: '跟唱', icon: Mic },
   { to: '/portfolio', label: '作品集', icon: Disc3 },
   { to: '/skills', label: '技能地图', icon: Sparkles },
-  { to: '/tuner', label: '调音器与音域', icon: SlidersHorizontal },
-  { to: '/settings', label: '设置', icon: Settings },
 ]
 
 export function Shell() {
@@ -66,7 +74,7 @@ export function Shell() {
       >
         跳到主要内容
       </a>
-      <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r border-border/70 bg-card/60 px-4 py-6 backdrop-blur">
+      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col overflow-y-auto border-r border-border/70 bg-card/60 px-4 py-6 backdrop-blur">
         <NavLink to="/" className="focus-ring mb-8 flex items-center gap-3 rounded-xl px-2">
           <BrandMark className="h-9 w-9" />
           <div>
@@ -78,32 +86,46 @@ export function Shell() {
         </NavLink>
 
         <nav className="flex flex-col gap-1" aria-label="主导航">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                cn(
-                  'focus-ring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
-                  isActive
-                    ? 'bg-accent text-foreground shadow-soft'
-                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    className={cn(
-                      'h-4 w-4',
-                      isActive ? 'text-amber' : 'text-muted-foreground group-hover:text-foreground',
-                    )}
-                  />
-                  {label}
-                </>
-              )}
-            </NavLink>
-          ))}
+          {[MAIN, NAV].map((items, i) => {
+            const links = items.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  cn(
+                    'focus-ring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
+                    isActive
+                      ? 'bg-accent text-foreground shadow-soft'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      className={cn(
+                        'h-4 w-4',
+                        isActive
+                          ? 'text-amber'
+                          : 'text-muted-foreground group-hover:text-foreground',
+                      )}
+                    />
+                    {label}
+                  </>
+                )}
+              </NavLink>
+            ))
+            return i ? (
+              <details key="tools">
+                <summary className="cursor-pointer p-3 text-sm text-muted-foreground">
+                  更多工具 · 跟唱与创作
+                </summary>
+                {links}
+              </details>
+            ) : (
+              links
+            )
+          })}
         </nav>
 
         <div className="mt-auto space-y-4">
@@ -151,7 +173,7 @@ export function Shell() {
             现在离线：训练、课程、作曲和导出都能正常用；AI 功能和采样钢琴需要联网。
           </div>
         )}
-        <div className="mx-auto max-w-6xl px-10 py-10">
+        <div className="mx-auto max-w-6xl px-5 py-8 xl:px-10">
           <Outlet />
         </div>
       </main>

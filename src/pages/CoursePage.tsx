@@ -26,7 +26,8 @@ export function CoursePage() {
       <header className="flex items-end justify-between gap-6">
         <div>
           <div className="font-mono text-xs uppercase tracking-[0.25em] text-muted-foreground">Setlist</div>
-          <h1 className="mt-2 text-4xl font-semibold">课程</h1>
+          <h1 className="mt-2 text-4xl font-semibold">乐理课堂</h1>
+<Link className="mt-3 inline-block text-cyan" to="/today?task=theory">今日乐理小测与指板实操 →</Link>
           <p className="mt-3 max-w-2xl text-muted-foreground">
             每课先听、再练、最后写一段微创作。训练营里达到下面的标准，并学完当前阶段的课，就能进入下一阶段。
           </p>

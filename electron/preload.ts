@@ -38,7 +38,13 @@ contextBridge.exposeInMainWorld('groovelab', {
     /** The print page: alphaTab is painted (or failed with `error`). */
     ready: (error?: string) => ipcRenderer.send('print:ready', error),
   },
-  scores: {
+ music:{
+ revision:()=>ipcRenderer.invoke('music:revision'),
+ list:(refresh=false)=>ipcRenderer.invoke('music:list',refresh),
+ folders:(id?:string)=>ipcRenderer.invoke('music:folders',id),
+ daily:()=>ipcRenderer.invoke('music:daily'),
+ },
+ scores: {
     root: () => ipcRenderer.invoke('scores:root'),
     pickRoot: () => ipcRenderer.invoke('scores:pickRoot'),
     cached: () => ipcRenderer.invoke('scores:cached'),

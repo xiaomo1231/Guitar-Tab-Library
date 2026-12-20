@@ -238,8 +238,8 @@ export function PlacementPage() {
             >
               开始 <ArrowRight />
             </Button>
-            <Button variant="ghost" onClick={() => navigate('/camp')}>
-              以后再测，先去训练营
+            <Button variant="ghost" onClick={() => navigate('/today')}>
+              以后再测，先去今日练习
             </Button>
           </div>
         </div>
@@ -258,7 +258,7 @@ export function PlacementPage() {
   if (screen === 'report' && report) {
     return (
       <Frame>
-        <PlacementReport report={report} onContinue={() => navigate('/camp')} />
+        <PlacementReport report={report} onContinue={() => navigate('/today')} />
       </Frame>
     )
   }
@@ -400,7 +400,7 @@ function PlacementReport({ report, onContinue }: { report: PlacementResult; onCo
       </div>
 
       <Button size="lg" onClick={onContinue}>
-        进入训练营，开始今天的训练 <ArrowRight />
+        开始今日练习 <ArrowRight />
       </Button>
     </div>
   )

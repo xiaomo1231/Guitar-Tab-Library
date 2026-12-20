@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { ArrowRight, AudioLines, Ear, Mic, PenLine, Layers, Drum } from 'lucide-react'
 import { useProfileStore } from '@/features/profile/profileStore'
 import { BrandMark } from '@/widgets/brand/BrandMark'
@@ -25,8 +25,9 @@ const PILLARS = [
 export function LandingPage() {
   const profile = useProfileStore((s) => s.profile)
   const ready = profile?.setupDone
-  const primaryTo = !ready ? '/start' : profile?.placementDone ? '/camp' : '/placement'
-  const primaryLabel = !ready ? '开始测试我的耳朵' : profile?.placementDone ? '进入训练营' : '继续入门测试'
+  if(ready)return <Navigate to="/today" replace />
+  const primaryTo = '/start'
+  const primaryLabel = '开始测试我的耳朵'
 
   return (
     <div className="relative min-h-full overflow-hidden">

@@ -33,7 +33,7 @@ export function OnboardingPage() {
   const setProfile = useProfileStore((s) => s.set)
   const [step, setStep] = useState<Step>(0)
   const [name, setName] = useState(profile.displayName)
-  const [instrument, setInstrument] = useState<InstrumentId>(profile.setupDone ? profile.instrument : 'guitar')
+  const [instrument, setInstrument] = useState<InstrumentId>(profile.setupDone ? profile.instrument : 'bass')
   const [second, setSecond] = useState<InstrumentId>(profile.secondInstrument ?? 'none')
   const [notation, setNotation] = useState<NotationId>('staff')
   const [saving, setSaving] = useState(false)
@@ -50,7 +50,7 @@ export function OnboardingPage() {
     try {
       const next = await ProfileService.setup({ displayName: name, instrument, secondInstrument: second, notation })
       setProfile(next)
-      navigate(next.placementDone ? '/camp' : '/placement')
+      navigate(next.placementDone ? '/today' : '/placement')
     } finally {
       setSaving(false)
     }

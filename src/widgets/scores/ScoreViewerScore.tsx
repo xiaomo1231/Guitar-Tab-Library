@@ -68,11 +68,59 @@ function ScoreTabs({
     .sort((a, b) => a - b)
     .map(noteName)
   const artist = cleanArtist(score?.artist)
+  const study = useMemo(() => {
+    if (!current) return null
+    const chords = new Set<string>(),
+      skills = new Set<string>()
+    let peak = 0,
+      hard = 0,
+      events = 0
+    for (const bar of current.staves[0]?.bars ?? []) {
+      let count = 0
+      for (const voice of bar.voices)
+        for (const beat of voice.beats) {
+          if (beat.chord?.name) chords.add(beat.chord.name)
+          if (beat.notes.length) count++
+          for (const note of beat.notes) {
+            if (note.isHammerPullOrigin) skills.add('击弦 / 勾弦')
+            if (note.isPalmMute) skills.add('闷音')
+            if (note.bendPoints?.length) skills.add('推弦')
+            if (note.slideOutType || note.slideInType) skills.add('滑音')
+          }
+        }
+      if (count > peak) {
+        peak = count
+        hard = bar.index + 1
+      }
+      events += count
+    }
+    return { peak, hard, events, chords: [...chords], skills: [...skills] }
+  }, [current])
 
   return (
     <div className="space-y-4">
       {score && (
         <div className="space-y-3">
+          {study && study.events > 0 && (
+            <details className="rounded-xl border border-border bg-card p-4 text-sm">
+              <summary className="cursor-pointer font-medium text-amber">
+                练习分析 · 第 {study.hard} 小节最密集 · {study.peak} 个发音节拍
+              </summary>
+              <p className="mt-3">
+                当前声部 · {study.peak >= 16 ? '高密度' : study.peak >= 8 ? '中等密度' : '低密度'}
+                （按最密一小节的发音次数估算，未计入速度与指法）
+              </p>
+              {study.skills.length > 0 && <p>谱面技巧 · {study.skills.join('、')}</p>}
+              {study.chords.length > 0 ? (
+                <p>已标注和弦 · {study.chords.slice(0, 20).join('、')}</p>
+              ) : (
+                <p>这条声部没有可读取的和弦标记。</p>
+              )}
+              <p className="mt-2 text-muted-foreground">
+                先在最密小节前一小节开始慢练。找出每个和弦的根音和五度，听低音怎样连接下一小节。
+              </p>
+            </details>
+          )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             {score.title?.trim() && <span className="text-foreground">{score.title.trim()}</span>}
             {artist && <span>{artist}</span>}
@@ -109,7 +157,16 @@ function ScoreTabs({
               >
                 {(Object.keys(STAFF_LABEL) as StaffMode[]).map((m) => (
                   <option key={m} value={m}>
-                    {STAFF_LABEL[m]}
+                    {STAFF_LABEL[m].replace(
+                      '六线谱',
+                      tuning.length === 4
+                        ? '四线谱'
+                        : tuning.length === 5
+                          ? '五弦指法谱'
+                          : tuning.length === 6
+                            ? '六线谱'
+                            : '指法谱',
+                    )}
                   </option>
                 ))}
               </select>

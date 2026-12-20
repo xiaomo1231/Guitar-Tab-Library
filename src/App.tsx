@@ -1,3 +1,4 @@
+import { BassPage } from './practice/BassPage'
 import { useEffect } from 'react'
 import {
   createBrowserRouter,
@@ -13,6 +14,8 @@ import { Shell } from '@/app/Shell'
 import { LandingPage } from '@/pages/LandingPage'
 import { OnboardingPage } from '@/pages/OnboardingPage'
 import { PlacementPage } from '@/pages/PlacementPage'
+import { PracticePage, HistoryPage } from './practice/PracticePage'
+import { Shelf } from './practice/Shelf'
 import { CampPage } from '@/pages/CampPage'
 import { PitchProgramPage } from '@/pages/PitchProgramPage'
 import { ModulePage } from '@/pages/ModulePage'
@@ -92,6 +95,10 @@ const router = createBrowserRouter([
           {
             element: <Shell />,
             children: [
+              { path: '/bass', element: <BassPage /> },
+              { path: '/today', element: <PracticePage /> },
+              { path: '/growth', element: <HistoryPage /> },
+              { path: '/music', element: <Shelf /> },
               { path: '/camp', element: <CampPage /> },
               { path: '/pitch', element: <PitchProgramPage /> },
               { path: '/camp/ai', element: <AIPracticePage /> },

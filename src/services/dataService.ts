@@ -29,6 +29,7 @@ const TABLES = [
   'singMeta',
   'pitchProgram',
   'pitchLogs',
+  'practice',
 ] as const satisfies ReadonlyArray<keyof GrooveLabDB>
 
 type TableName = (typeof TABLES)[number]
@@ -87,6 +88,7 @@ export async function importAllData(json: string): Promise<Partial<Record<TableN
   const tables = TABLES.map((t) => db.table(t))
   await db.transaction('rw', tables, async () => {
     for (const t of TABLES) {
+      if(t==='practice'&&!file.data[t])continue
       await db.table(t).clear()
       const rows = file.data[t]
       if (rows?.length) await db.table(t).bulkPut(rows)

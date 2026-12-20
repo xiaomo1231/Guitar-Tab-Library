@@ -1,4 +1,6 @@
+import { ScoreClock } from '@/practice/ScoreClock'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { assign, fail } from '@/practice/store'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ExternalLink, FolderOpen, Star } from 'lucide-react'
 import { ScoreLibrary } from '@/features/scores/scoreLibraryClient'
@@ -47,6 +49,10 @@ export function ScoreViewPage() {
 
   // Remembered as recently opened; the star shows and changes whether it is a favourite.
   const shownTitle = title || fileBaseName(p)
+  const target = useMemo(
+    () => ({ title: shownTitle, artist, url: location.pathname + location.search }),
+    [shownTitle, artist, location.pathname, location.search],
+  )
   const version = useScorePrefsVersion()
   const [starred, setStarred] = useState(false)
   useEffect(() => {
@@ -125,11 +131,23 @@ export function ScoreViewPage() {
         onClick={back}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="h-4 w-4" /> 返回谱库
+        <ArrowLeft className="h-4 w-4" /> 返回
       </button>
       <header className="min-w-0">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="min-w-0 flex-1 truncate text-4xl font-semibold">{shownTitle || '谱子'}</h1>
+          {p && (
+            <Button
+              size="sm"
+              onClick={() =>
+                assign(target)
+                  .then(() => navigate('/today?task=song'))
+                  .catch(fail)
+              }
+            >
+              加入今日练习
+            </Button>
+          )}
           {p && (
             <Button
               variant="outline"
@@ -148,11 +166,12 @@ export function ScoreViewPage() {
       </header>
       {p && (
         <div className="flex flex-wrap items-center gap-2">
+          <ScoreClock key={target.url} target={target} />
           <code
             className="min-w-0 flex-1 break-all rounded-lg bg-muted px-2 py-1 font-mono text-xs"
             title={p}
           >
-            {p}
+            {p.replace(/^@[a-f0-9]{20}\//, '')}
           </code>
           <Button variant="outline" size="sm" onClick={reveal}>
             <FolderOpen /> 在文件夹中显示

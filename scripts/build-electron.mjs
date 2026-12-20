@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const entries = {
+  collection: 'electron/collection.worker.ts',
   main: 'electron/main.ts',
   preload: 'electron/preload.ts',
   separator: 'electron/separator.worker.ts',
@@ -22,6 +23,7 @@ await Promise.all(
       entryPoints: [path.join(root, entry)],
       outfile: path.join(root, 'electron-dist', `${name}.cjs`),
       bundle: true,
+      define: { __INITIAL_MUSIC_DIRS__: JSON.stringify(JSON.parse(process.env.GL_MUSIC_DIRS || '[]')) },
       platform: 'node',
       format: 'cjs',
       target: 'node22',

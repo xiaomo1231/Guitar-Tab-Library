@@ -7,6 +7,7 @@
  * The page is served from app://groovelab/ (a fixed origin, so its stored
  * data never "disappears" the way a changed port would make it).
  */
+import {collectionPath} from './collection'
 import {
   app,
   BrowserWindow,
@@ -29,7 +30,7 @@ import { Worker } from 'node:worker_threads'
 const ORIGIN = 'app://groovelab'
 const here = __dirname
 /** Built site: next to the main script when packaged (web/), else the project's dist/. */
-const webRoot = existsSync(path.join(here, '..', 'web', 'index.html'))
+const webRoot = path.basename(here)==='main' && existsSync(path.join(here, '..', 'web', 'index.html'))
   ? path.join(here, '..', 'web')
   : path.join(here, '..', 'dist')
 
@@ -264,6 +265,7 @@ async function scoreRoot(): Promise<string | null> {
 
 /** Absolute path of a file given relative to the root; refuses anything outside it. */
 async function libraryFile(rel: unknown): Promise<string> {
+ if(typeof rel==='string'){const custom=await collectionPath(rel);if(custom)return custom}
   const root = await scoreRoot()
   if (!root) throw new Error('还没有选择谱库文件夹。')
   if (typeof rel !== 'string') throw new Error('这个文件不在谱库文件夹里。')
@@ -490,6 +492,26 @@ function createWindow(): void {
   void win.loadURL(process.env.GROOVELAB_DEV_URL ?? `${ORIGIN}/`)
 }
 
+/** Snapshot the pre-upgrade Chromium stores before the first renderer can open Dexie. */
+async function saveBeforeUpgrade(){
+ const dir=app.getPath('userData')
+ const db=path.join(dir,'IndexedDB')
+ const backup=path.join(dir,'backup-before-0.34')
+ if(!existsSync(db)||existsSync(backup)) return true
+ let stage=''
+ try{
+ stage=await fsp.mkdtemp(path.join(dir,'snapshot-'))
+ for(const name of ['IndexedDB','Local Storage','scores.json','music-folders.json']){
+ const src=path.join(dir,name)
+ if(existsSync(src))await fsp.cp(src,path.join(stage,name),{recursive:true,force:false,errorOnExist:true})
+ }
+ await fsp.rename(stage,backup)
+ return true
+ }catch(error){
+ dialog.showErrorBox('升级前备份未完成','练习数据库尚未升级。请关闭其他版本并检查磁盘空间，再重新打开。\n'+String(error))
+ return false
+ }
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
@@ -499,7 +521,8 @@ else {
       w.focus()
     }
   })
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    if(!await saveBeforeUpgrade()){app.quit();return}
     Menu.setApplicationMenu(null)
     protocol.handle('app', serve)
     // Microphone and the folders the student chose: allowed without asking again.
