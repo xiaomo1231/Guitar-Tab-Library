@@ -12,11 +12,11 @@ it('isolates instruments, repeats weak points and lowers tempo', () => {
   first.wrong = true
   first.rating = '再练'
   const next = makePlan([first], 'bass', '2026-12-31')
-  expect(next).toMatchObject({ unit: 0, topic: 0, tempo: 56 })
+  expect(next).toMatchObject({ unit: 9, topic: 0, tempo: 56 })
   expect(makePlan([first], 'guitar', '2026-12-31')).toMatchObject({ tempo: 60, day: 1 })
   first.rating = '稳定'
   first.wrong = false
-  expect(makePlan([first], 'bass', '2027-01-01')).toMatchObject({ unit: 1, topic: 1 })
+  expect(makePlan([first], 'bass', '2027-01-01')).toMatchObject({ unit: 10, topic: 1 })
 })
 it('only advances confirmed guitar days and counts shared dates once', () => {
   const g = makePlan([], 'guitar', '2026-12-31')

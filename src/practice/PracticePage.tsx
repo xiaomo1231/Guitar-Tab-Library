@@ -1,3 +1,4 @@
+import { SoloBoard } from './SoloBoard'
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, Play, Pause, ArrowRight } from 'lucide-react'
@@ -115,7 +116,7 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
   const current = p.seconds[slot]
   const unit = drills[mode][p.unit]
   const titles = [
-    mode === 'bass' ? '轮拨与消音' : '半音阶爬格',
+    mode === 'bass' ? '指板盲找音' : '半音阶爬格',
     unit[0],
     concepts[p.topic][0],
     '听辨与复习',
@@ -241,16 +242,19 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
             <>
               <p>
                 {mode === 'bass'
-                  ? '从最低的 E 弦开始，按 E、A、D、G 顺序，每根空弦交替拨四次。换弦时让上一根弦完全安静。'
+                  ? '先在琴上找出指定的音，再点对应品位核对。试着连续四题一次命中。'
                   : '从六弦到一弦，依次用四根手指弹 5、6、7、8 品。每拍一个音，保持手腕放松。'}
               </p>
-              <Board mode={mode} />
+              {mode === 'bass' ? <SoloBoard unit={8} tempo={p.tempo} /> : <Board mode={mode} />}
             </>
           )}
           {slot === 1 && (
             <>
               <div className="rounded-lg bg-muted p-4 font-mono text-xl text-amber">{unit[1]}</div>
               <p>{unit[2]}</p>
+              {mode === 'bass' && p.unit >= 8 && (
+                <SoloBoard key={p.unit} unit={p.unit} tempo={p.tempo} />
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted-foreground">本次表现</span>
                 {(['再练', '稳定'] as const).map((r) => (
@@ -534,6 +538,11 @@ export function HistoryPage() {
             {concepts[x.topic][0]} {x.wrong ? '需复习' : ''}{' '}
             {x.attempted ? ' · 每日一练 ' + x.day : ''}
           </p>
+          {!!x.found && (
+            <p>
+              指板找音 · 首次命中 {x.clean ?? 0} / {x.found}
+            </p>
+          )}
           {x.target && (
             <Link className="text-cyan" to={x.target.url}>
               {x.target.title} {x.songBpm && x.songBpm + ' BPM'}

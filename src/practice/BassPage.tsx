@@ -1,3 +1,4 @@
+import { SoloBoard } from './SoloBoard'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/shared/ui/Button'
@@ -30,29 +31,40 @@ export function BassPage() {
   return (
     <div className="space-y-7">
       <header>
-        <p className="mb-2 text-sm text-muted-foreground">基础手型 · 节奏 · 低音编写</p>
+        <p className="mb-2 text-sm text-muted-foreground">Solo · 指板定位 · 音阶指型 · 乐句</p>
         <h1 className="text-4xl font-semibold">贝斯工坊</h1>
       </header>
       <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
         <div className="flex flex-col">
-          {drills.bass.map(([label], i) => (
-            <button
-              key={label}
-              aria-pressed={selected === i}
-              className={
-                'focus-ring flex items-center gap-3 border-b border-border px-3 py-4 text-left text-sm hover:bg-muted ' +
-                (selected === i ? 'bg-amber/10 text-amber' : '')
-              }
-              onClick={() => {
-                set(i)
-                change(undefined)
-              }}
-            >
-              <span className="num text-xs">0{i + 1}</span>
-              {label}
-              {p.unit === i && <span className="ml-auto text-xs text-muted-foreground">今日</span>}
-            </button>
-          ))}
+          {[...drills.bass.keys()]
+            .sort((a, b) => Number(b >= 8) - Number(a >= 8))
+            .map((i) => (
+              <div key={i}>
+                {(i === 8 || i === 0) && (
+                  <p className="pb-2 pt-4 text-xs font-semibold text-amber">
+                    {i === 8 ? 'Solo 专项' : '基础与律动'}
+                  </p>
+                )}
+                <button
+                  key={i}
+                  aria-pressed={selected === i}
+                  className={
+                    'focus-ring flex w-full items-center gap-3 border-b border-border px-3 py-4 text-left text-sm hover:bg-muted ' +
+                    (selected === i ? 'bg-amber/10 text-amber' : '')
+                  }
+                  onClick={() => {
+                    set(i)
+                    change(undefined)
+                  }}
+                >
+                  <span className="num text-xs">0{(i % 8) + 1}</span>
+                  {drills.bass[i][0]}
+                  {p.unit === i && (
+                    <span className="ml-auto text-xs text-muted-foreground">今日</span>
+                  )}
+                </button>
+              </div>
+            ))}
         </div>
         <section className="min-w-0 space-y-5 rounded-2xl border border-border bg-card p-5">
           <h2 className="text-2xl font-semibold">{unit[0]}</h2>
@@ -73,7 +85,11 @@ export function BassPage() {
             />
           </label>
           <Pulse tempo={speed} />
-          <Board mode="bass" />
+          {selected >= 8 ? (
+            <SoloBoard key={selected} unit={selected} tempo={speed} />
+          ) : (
+            <Board mode="bass" />
+          )}
           <Button onClick={() => schedule().catch(fail)}>
             {p.done.includes(1) ? '今日技术已完成 · 查看记录' : '设为今日技术练习'}
           </Button>

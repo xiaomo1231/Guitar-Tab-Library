@@ -1,3 +1,4 @@
+import { soloDrills } from './solo'
 import { localDateKey } from '@/services/progressRules'
 export type Mode = 'bass' | 'guitar'
 export const names = { bass: '贝斯', guitar: '吉他' }
@@ -16,6 +17,8 @@ export interface Entry {
   unit: number
   topic: number
   tempo: number
+  found?: number
+  clean?: number
   techBpm?: number
   done: number[]
   seconds: number[]
@@ -70,6 +73,7 @@ export const drills: Record<Mode, string[][]> = {
       'C | Am | F | G',
       '每小节先只弹根音，再加五度或八度。保留第 1 拍，把第 4 拍改成通往下一和弦的音。',
     ],
+    ...soloDrills,
   ],
   guitar: [
     [
@@ -198,7 +202,18 @@ export function makePlan(history: Entry[], mode: Mode, date = localDateKey()): E
     .sort((a, b) => b.date.localeCompare(a.date))
   const prev = past.find((x) => x.done.includes(1))
   const advance = prev?.rating === '稳定'
-  const unit = prev ? (prev.unit + Number(advance)) % drills[mode].length : 0
+  const unit =
+    mode === 'bass'
+      ? !prev
+        ? 9
+        : !advance
+          ? prev.unit
+          : prev.unit < 8 || prev.unit === drills.bass.length - 1
+            ? 9
+            : prev.unit + 1
+      : prev
+        ? (prev.unit + Number(advance)) % drills[mode].length
+        : 0
   const last = past.find((x) => x.done.includes(1) && x.unit === unit)
   const reviewed = past.filter((x) => x.done.includes(2))
   const due = concepts.map((_, i) => {
@@ -243,7 +258,7 @@ export function makePlan(history: Entry[], mode: Mode, date = localDateKey()): E
   }
 }
 export function summary(logs: Entry[]) {
-  const played = logs.filter((x) => x.done.length || x.seconds.some(Boolean))
+  const played = logs.filter((x) => x.found || x.done.length || x.seconds.some(Boolean))
   return {
     days: new Set(played.map((x) => x.date)).size,
     seconds: played.reduce((t, x) => t + x.seconds.reduce((a, b) => a + b, 0), 0),
