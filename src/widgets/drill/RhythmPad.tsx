@@ -63,6 +63,7 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
   const start = useCallback(async () => {
     if (disabled) return
     await engine.ensureAudio()
+    engine.stopAll()
     clearTimers()
     tapsRef.current = []
     setTaps([])

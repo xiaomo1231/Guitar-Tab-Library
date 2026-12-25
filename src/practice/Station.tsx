@@ -24,7 +24,7 @@ export function Pulse({ tempo }: { tempo: number }) {
         const kick = groove && (n === 0 || n === 3 || n === 4)
         o.frequency.setValueAtTime(kick ? 145 : n === 0 ? 1300 : n % 2 ? 520 : 880, next)
         if (kick) o.frequency.exponentialRampToValueAtTime(49, next + 0.09)
-        v.gain.setValueAtTime(kick ? 0.35 : n % 2 ? (groove ? 0.035 : 0) : 0.13, next)
+        v.gain.setValueAtTime(kick ? 0.35 : n % 2 ? (groove ? 0.035 : 0.06) : 0.13, next)
         v.gain.exponentialRampToValueAtTime(0.0001, next + (kick ? 0.2 : 0.05))
         o.start(next)
         o.stop(next + 0.21)

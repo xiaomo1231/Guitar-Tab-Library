@@ -2,6 +2,7 @@ import * as Tone from 'tone'
 import { midiToFrequency } from '@/music/pitch'
 import { arrangementEvents, ensureTracks } from '@/music/arrangement'
 import type { Score } from '@/music/score'
+import { HitPool } from './hitPool'
 import { PluckPool, buildRig, scheduleOnRig, type Rig } from './rig'
 import { loadPianoBank, makeSampler, pianoBank, playSameSample } from './piano'
 import type { InstrumentId, StudentProfile } from '@/entities/types'
@@ -19,8 +20,10 @@ export type Timbre = 'piano' | 'guitar' | 'bass' | 'sine'
 let started = false
 let synth: Tone.PolySynth | null = null
 let currentTimbre: Timbre = 'piano'
-let click: Tone.MembraneSynth | null = null
-let accentClick: Tone.MembraneSynth | null = null
+let click: HitPool | null = null
+let accentClick: HitPool | null = null
+/** Rhythm patterns: apart from the clicks, which fall on the same beats. */
+let rhythmHit: HitPool | null = null
 let master: Tone.Volume | null = null
 /** Inaudible signal that keeps Bluetooth / USB outputs from sleeping between questions. */
 let keepAwake: Tone.Noise | null = null
@@ -69,18 +72,12 @@ export async function ensureAudio(): Promise<void> {
   // The bundled piano loads in the background; the synth covers until it is ready.
   void loadPianoBank()
   if (!click) {
-    click = new Tone.MembraneSynth({
-      pitchDecay: 0.008,
-      octaves: 2,
-      envelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 },
-      volume: -8,
-    }).connect(master)
-    accentClick = new Tone.MembraneSynth({
-      pitchDecay: 0.01,
-      octaves: 3,
-      envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 },
-      volume: -4,
-    }).connect(master)
+    const out = master
+    const weak = { pitchDecay: 0.008, octaves: 2, envelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 }, volume: -8 }
+    const strong = { pitchDecay: 0.01, octaves: 3, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.05 }, volume: -4 }
+    click = new HitPool(() => new Tone.MembraneSynth(weak).connect(out))
+    accentClick = new HitPool(() => new Tone.MembraneSynth(strong).connect(out))
+    rhythmHit = new HitPool(() => new Tone.MembraneSynth(strong).connect(out))
   }
 }
 
@@ -286,13 +283,16 @@ export function playSequence(events: readonly NoteEvent[], startOffset = 0.08): 
   return { startAt, endAt }
 }
 
-/** Stop everything that is sounding. */
+/** Stop everything that is sounding, including clicks and rhythm hits still to come. */
 export function stopAll(): void {
   synth?.releaseAll()
   drillSampler?.releaseAll()
   // Plucked voices may hold notes scheduled in the future; a fresh pool cancels them.
   pluck?.dispose()
   pluck = null
+  click?.clear()
+  accentClick?.clear()
+  rhythmHit?.clear()
 }
 
 export interface ClickSchedule {
@@ -322,14 +322,14 @@ export function scheduleClicks(
     if (opts.muted?.(i)) continue
     const accent = opts.accentEvery ? i % opts.accentEvery === 0 : false
     const inst = accent ? accentClick : click
-    inst?.triggerAttackRelease(accent ? 'G4' : 'C4', 0.05, t)
+    inst?.play(accent ? 'G4' : 'C4', 0.05, t)
   }
   return { times, startAt, endAt: startAt + beats * beatSeconds, beatSeconds }
 }
 
 /** A short rhythm "tick" on a pitched percussive synth, used to play patterns. */
 export function scheduleRhythmHits(times: readonly number[]): void {
-  for (const t of times) accentClick?.triggerAttackRelease('A5', 0.04, t)
+  for (const t of times) rhythmHit?.play('A5', 0.04, t)
 }
 
 /** Fire a callback at an AudioContext time, aligned with the display. */

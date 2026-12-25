@@ -91,6 +91,7 @@ export function LessonBlockView({ block, done, onDrillPassed, lessonId }: { bloc
       const beats = block.beats ?? 4
       const playRhythm = async () => {
         await engine.ensureAudio()
+        engine.stopAll()
         const sched = engine.scheduleClicks(block.bpm ?? 90, beats * 2, { accentEvery: beats })
         engine.scheduleRhythmHits([...block.onsets, ...block.onsets.map((o) => o + beats)].map((o) => sched.startAt + o * beat))
       }
