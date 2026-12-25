@@ -4,7 +4,8 @@ import { intervalById, type IntervalId } from '@/music/intervals'
 import { COMFORTABLE_TONICS, PROGRESSIONS, romanChord, romanLabel, voiceRoman, type Mode, type Progression, type RomanId } from '@/music/keys'
 import { fitMelodyToRange, generateMelody, type MelodyNote } from '@/music/melody'
 import { midiToName, pitchClass } from '@/music/pitch'
-import { rhythmPatternsForLevel, type RhythmPattern } from '@/music/rhythm'
+import { METERS, rhythmPatternsForLevel, type MeterId, type RhythmPattern } from '@/music/rhythm'
+import type { DrillVariant } from './generators'
 import { degreeFromSemitone, degreeLabel, scaleNotes, semitoneFromDegree, type DegreeId } from '@/music/scales'
 import { spell, spelledName, spelledToMidi, type Accidental } from '@/music/spelling'
 import { LETTERS, type Letter } from '@/music/pitch'
@@ -56,6 +57,7 @@ export interface P2Options {
   octaveEquivalence?: boolean
   /** Instrument for I1 / I2. */
   instrument?: InstrumentId
+  variant?: DrillVariant
 }
 
 export const DEFAULT_VOCAL_RANGE = { low: 50, high: 67 }
@@ -234,23 +236,29 @@ export function buildDictationQuestion(level: number, seed: number, tonic: numbe
 // E9 rhythmic dictation (choose the notation)
 // ---------------------------------------------------------------------------
 
-export function generateRhythmChoiceQ(level: number, seed: number, rng: Rng): RhythmChoiceQuestion {
+export function generateRhythmChoiceQ(level: number, seed: number, rng: Rng, variant: DrillVariant = {}): RhythmChoiceQuestion {
   const cfg = RHYTHM_CHOICE_LEVELS[level - 1]!
-  const all = rhythmPatternsForLevel(cfg.patternLevel)
-  const exact = all.filter((p) => p.level === cfg.patternLevel)
-  const pickBar = (from: RhythmPattern[]) => rng.pick(from)
-  const answerBars: RhythmPattern[] = Array.from({ length: cfg.bars }, (_, i) => pickBar(i === 0 && exact.length ? exact : all))
-  const key = (bars: RhythmPattern[]) => bars.map((b) => b.id).join('+')
-  const options = new Map<string, RhythmPattern[]>([[key(answerBars), answerBars]])
+  const meterOf = (p: RhythmPattern): MeterId => p.meter ?? '4/4'
+  const unlocked = rhythmPatternsForLevel(cfg.patternLevel)
+  const exact = unlocked.filter((p) => p.level === cfg.patternLevel && (!variant.meter || meterOf(p) === variant.meter))
+  const first = rng.pick(exact.length ? exact : unlocked)
+  const meter = meterOf(first)
+  // Every option is in the same meter, so the time signature gives nothing away.
+  const all = unlocked.filter((p) => meterOf(p) === meter)
+  const answerBars: RhythmPattern[] = Array.from({ length: cfg.bars }, (_, i) => (i === 0 ? first : rng.pick(all)))
+  const idOf = (bars: RhythmPattern[]) => bars.map((b) => b.id).join('+')
+  // A rest and a held note sound alike here: options must differ in what is heard.
+  const heard = (bars: RhythmPattern[]) => bars.map((b) => b.onsets.join(',')).join('|')
+  const options = new Map<string, RhythmPattern[]>([[heard(answerBars), answerBars]])
   let guard = 0
-  while (options.size < 4 && guard++ < 50) {
+  while (options.size < 4 && guard++ < 80) {
     // Distractors differ in exactly one bar so they look alike.
     const bars = [...answerBars]
     const which = rng.int(0, bars.length - 1)
-    bars[which] = pickBar(all)
-    options.set(key(bars), bars)
+    bars[which] = rng.pick(all)
+    if (!options.has(heard(bars))) options.set(heard(bars), bars)
   }
-  const list = rng.shuffle([...options.entries()]).map(([k, bars]) => ({ id: k, bars: bars.map((b) => [...b.onsets]) }))
+  const list = rng.shuffle([...options.values()]).map((bars) => ({ id: idOf(bars), bars: bars.map((b) => [...b.onsets]), rests: bars.map((b) => [...(b.rests ?? [])]) }))
   const figures = Array.from(new Set(answerBars.flatMap((b) => b.figures)))
   return {
     id: id('E9', seed),
@@ -259,11 +267,12 @@ export function generateRhythmChoiceQ(level: number, seed: number, rng: Rng): Rh
     level,
     seed,
     skillIds: figures.map(rhythmReadSkill),
-    prompt: '听这段节奏，选出对应的节奏谱。',
-    bpm: cfg.bpm,
-    beatsPerBar: 4,
+    prompt: `听这段${METERS[meter].name}的节奏，选出对应的节奏谱。`,
+    bpm: variant.bpm ?? rng.pick(cfg.bpms),
+    beatsPerBar: METERS[meter].bar,
+    meter,
     options: list,
-    answer: key(answerBars),
+    answer: idOf(answerBars),
   }
 }
 
@@ -653,7 +662,7 @@ export function generateNoteNameQ(level: number, seed: number, rng: Rng, opts: P
 
 export function generateTheoryQ(level: number, seed: number, rng: Rng, opts: P2Options): TheoryQuestion {
   const cfg = THEORY_LEVELS[level - 1]!
-  const topic = pickFocus(rng, cfg.topics, theorySkill, opts)
+  const topic = opts.variant?.topic ?? pickFocus(rng, cfg.topics, theorySkill, opts)
   const item = generateTheoryItem(topic, rng)
   return {
     id: id('T1', seed),

@@ -1,7 +1,7 @@
 import { getDb } from '@/infrastructure/db/database'
 import { uuid } from '@/infrastructure/crypto/crypto'
 import { logger } from '@/infrastructure/logger/logger'
-import { generateQuestion, type GenerateOptions } from '@/drills/generators'
+import { generateQuestion, questionKey, type DrillVariant, type GenerateOptions } from '@/drills/generators'
 import { gradeQuestion } from '@/drills/grading'
 import { moduleInfo, type DrillQuestion, type DrillResponse, type GradeResult, type ModuleId } from '@/drills/types'
 import type { DrillAttempt, DrillSession, SessionKind } from '@/entities/types'
@@ -58,7 +58,7 @@ export const DrillService = {
    */
   async nextQuestion(
     module: ModuleId,
-    opts: { levelOverride?: number; avoidAnswer?: string; focusSkills?: string[] } = {},
+    opts: { levelOverride?: number; avoidAnswer?: string; focusSkills?: string[]; variant?: DrillVariant; /** Keys (questionKey) of the last questions, not to be asked again yet. */ recent?: readonly string[] } = {},
   ): Promise<DrillQuestion> {
     const [progress, profile] = await Promise.all([ModuleProgressService.ensure(module), ProfileService.ensure()])
     const level = opts.levelOverride ?? progress.level
@@ -75,7 +75,11 @@ export const DrillService = {
       octaveEquivalence: profile.octaveEquivalence,
       ...(instrument ? { instrument } : {}),
     }
-    return generateQuestion(module, level, genOpts)
+    if (opts.variant) genOpts.variant = opts.variant
+    let q = generateQuestion(module, level, genOpts)
+    const recent = opts.recent ?? []
+    for (let i = 0; i < 12 && recent.includes(questionKey(q) ?? ''); i++) q = generateQuestion(module, level, genOpts)
+    return q
   },
 
   async submit(

@@ -2,6 +2,7 @@ import { chordTypeById, INVERSION_LABEL, type ChordTypeId } from '@/music/chords
 import { intervalById, type IntervalId } from '@/music/intervals'
 import { FIGURE_LABEL, type RhythmFigure } from '@/music/rhythm'
 import { degreeLabel, scaleById, type DegreeId, type ScaleId } from '@/music/scales'
+import { RHYTHM_TAP_LEVELS } from './levels'
 import type { ModuleId } from './types'
 
 /**
@@ -62,6 +63,13 @@ const THEORY_LABEL: Record<string, string> = {
   major: '大调与调号',
   interval: '看音名判音程',
   minor: '小调与关系调',
+  meter: '拍子与谱面记号',
+  triad: '三和弦构成',
+  roman: '级数与功能',
+  seventh: '七和弦与和弦标记',
+  cadence: '终止式',
+  mode: '调式',
+  chromatic: '借用与副属和弦',
 }
 const INSTRUMENT_NAME: Record<string, string> = { guitar: '吉他', bass: '贝斯', piano: '键盘' }
 const PLAY_LABEL: Record<string, string> = {
@@ -108,7 +116,7 @@ export function skillLabel(skillId: string): string {
         if (a === 'inv') return INVERSION_LABEL[Number(b)] ?? skillId
         return chordTypeById(a as ChordTypeId).name
       case 'rhythm':
-        if (a === 'tempo') return `${b} BPM 跟拍`
+        if (a === 'tempo') return `跟拍 · ${RHYTHM_TAP_LEVELS.find((l) => String(l.bpm) === b)?.title ?? `${b} BPM`}`
         return FIGURE_LABEL[b as RhythmFigure] ?? skillId
       case 'roman':
         return `${a === 'minor' ? '小调' : '大调'} ${b!.replace(/^b/, '♭')}`

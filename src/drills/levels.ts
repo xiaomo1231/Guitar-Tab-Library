@@ -1,7 +1,8 @@
 import type { ChordTypeId } from '@/music/chords'
 import type { IntervalDirection, IntervalId } from '@/music/intervals'
 import type { DegreeId, ScaleId } from '@/music/scales'
-import type { ModuleId } from './types'
+import type { MeterId } from '@/music/rhythm'
+import type { ModuleId, TapTask } from './types'
 import * as P2 from './levelsP2'
 
 /** Human label of each level, shown on the module card and in the skill map. */
@@ -112,20 +113,84 @@ export const CHORD_LEVELS: ReadonlyArray<LevelInfo & { pool: ChordTypeId[]; inve
   { level: 6, title: '转位', pool: ['maj', 'min'], inversions: true },
 ]
 
-export const RHYTHM_TAP_LEVELS: ReadonlyArray<LevelInfo & { bpm: number; beats: number }> = [
-  { level: 1, title: '80 BPM', bpm: 80, beats: 8 },
-  { level: 2, title: '100 BPM', bpm: 100, beats: 8 },
-  { level: 3, title: '120 BPM', bpm: 120, beats: 12 },
-  { level: 4, title: '140 BPM', bpm: 140, beats: 12 },
-  { level: 5, title: '60 BPM 慢拍', bpm: 60, beats: 8 },
+/** One way to ask an R1 question: meter + task. */
+export interface TapPlan {
+  meter: MeterId
+  task: TapTask
+}
+
+/**
+ * R1. `bpm` names the level's skill id (kept stable so older records still
+ * count); questions pick a tempo from `bpms` (quarter notes per minute) and a
+ * plan from `plans`, so two questions in a row rarely feel the same.
+ */
+export const RHYTHM_TAP_LEVELS: ReadonlyArray<LevelInfo & { bpm: number; bpms: number[]; plans: TapPlan[] }> = [
+  {
+    level: 1,
+    title: '稳住每一拍 · 66–96 BPM',
+    bpm: 80,
+    bpms: [66, 72, 80, 88, 96],
+    plans: [
+      { meter: '4/4', task: 'every' },
+      { meter: '3/4', task: 'every' },
+      { meter: '2/4', task: 'every' },
+    ],
+  },
+  {
+    level: 2,
+    title: '强拍与后拍 · 80–116 BPM',
+    bpm: 100,
+    bpms: [80, 92, 104, 116],
+    plans: [
+      { meter: '4/4', task: 'backbeat' },
+      { meter: '4/4', task: 'downbeat' },
+      { meter: '3/4', task: 'downbeat' },
+      { meter: '4/4', task: 'every' },
+    ],
+  },
+  {
+    level: 3,
+    title: '八分、反拍与八六拍',
+    bpm: 120,
+    bpms: [72, 80, 88, 96],
+    plans: [
+      { meter: '4/4', task: 'eighths' },
+      { meter: '4/4', task: 'offbeats' },
+      { meter: '6/8', task: 'pulse' },
+      { meter: '6/8', task: 'every' },
+    ],
+  },
+  {
+    level: 4,
+    title: '节拍器会消失一小节',
+    bpm: 140,
+    bpms: [76, 92, 108, 126, 140],
+    plans: [
+      { meter: '4/4', task: 'gap' },
+      { meter: '3/4', task: 'gap' },
+      { meter: '6/8', task: 'gap' },
+    ],
+  },
+  {
+    level: 5,
+    title: '极慢与极快',
+    bpm: 60,
+    bpms: [46, 52, 58, 152, 168],
+    plans: [
+      { meter: '4/4', task: 'every' },
+      { meter: '4/4', task: 'backbeat' },
+      { meter: '3/4', task: 'every' },
+    ],
+  },
 ]
 
-export const RHYTHM_PATTERN_LEVELS: ReadonlyArray<LevelInfo & { bpm: number }> = [
-  { level: 1, title: '四分 / 八分', bpm: 84 },
-  { level: 2, title: '附点 / 切分', bpm: 84 },
-  { level: 3, title: '十六分', bpm: 76 },
-  { level: 4, title: '三连音', bpm: 76 },
-  { level: 5, title: '休止与弱起', bpm: 88 },
+/** R2 / R3: `bpms` is the pool of tempos (quarter notes per minute). */
+export const RHYTHM_PATTERN_LEVELS: ReadonlyArray<LevelInfo & { bpms: number[] }> = [
+  { level: 1, title: '四分 / 八分', bpms: [72, 80, 88, 100] },
+  { level: 2, title: '附点 / 切分', bpms: [70, 78, 86, 96] },
+  { level: 3, title: '十六分', bpms: [60, 68, 76, 84] },
+  { level: 4, title: '三连音', bpms: [60, 68, 76, 84] },
+  { level: 5, title: '休止与弱起', bpms: [72, 84, 96, 108] },
 ]
 
 export function levelTitles(module: ModuleId): LevelInfo[] {

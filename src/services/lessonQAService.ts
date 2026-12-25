@@ -15,7 +15,21 @@ export const MAX_QUESTION_CHARS = 300
 /** The lesson's own prose (trusted content we wrote) for the assistant's context. */
 export function lessonText(lesson: Lesson): string {
   return lesson.blocks
-    .map((b) => (b.type === 'text' || b.type === 'tip' ? b.md : 'title' in b ? `【${b.title}】${'caption' in b && b.caption ? b.caption : ''}` : ''))
+    .map((b) => {
+      switch (b.type) {
+        case 'text':
+        case 'tip':
+          return b.md
+        case 'quiz':
+          return `小问：${b.question} 答案：${b.options[0]}。${b.why}`
+        case 'mistakes':
+          return b.items.map((m) => `常见错误：${m.wrong} 改法：${m.fix}`).join('\n')
+        case 'recap':
+          return `小结：\n${b.items.map((x) => `- ${x}`).join('\n')}`
+        default:
+          return `【${b.title}】${'caption' in b && b.caption ? b.caption : ''}`
+      }
+    })
     .filter(Boolean)
     .join('\n\n')
 }

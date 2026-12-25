@@ -212,7 +212,7 @@ export function QuestionView({ question: q, result, response, onSubmit, onNext, 
               >
                 <span className="absolute left-3 top-2 font-mono text-[10px] text-muted-foreground">{i + 1}</span>
                 {o.bars.map((bar, b) => (
-                  <RhythmStaff key={b} onsets={bar} beats={q.beatsPerBar} width={340} />
+                  <RhythmStaff key={b} onsets={bar} rests={o.rests[b]} meter={q.meter} width={340} />
                 ))}
               </button>
             )

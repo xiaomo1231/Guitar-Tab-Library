@@ -184,9 +184,9 @@ describe('export', () => {
 
 describe('stage 4–5 lessons', () => {
   const advanced = allLessons().filter((l) => l.stage >= 4)
-  it('22 lessons are released', () => {
-    expect(advanced.filter((l) => l.stage === 4)).toHaveLength(10)
-    expect(advanced.filter((l) => l.stage === 5)).toHaveLength(12)
+  it('27 lessons are released', () => {
+    expect(advanced.filter((l) => l.stage === 4)).toHaveLength(13)
+    expect(advanced.filter((l) => l.stage === 5)).toHaveLength(14)
     expect(STAGE_LIST.every((s) => !s.releasedIn)).toBe(true)
   })
   it('no creation passes untouched', () => {

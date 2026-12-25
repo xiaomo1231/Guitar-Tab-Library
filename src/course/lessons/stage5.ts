@@ -22,7 +22,7 @@ const MELODY = mel([
   [28, 1, 67], [29, 1, 64], [30, 2, 72],
 ])
 const CHORDS = bars(['I', 'V', 'vi', 'IV', 'I', 'V', 'IV', 'I'])
-const VERSE_CHORUS: Section[] = [
+export const VERSE_CHORUS: Section[] = [
   { start: 0, bars: 4, label: 'verse', energy: 1 },
   { start: 4, bars: 4, label: 'chorus', energy: 3 },
 ]
@@ -33,21 +33,21 @@ const FLAT: Section[] = [
 
 const style = (id: StyleTemplate['id']) => STYLES.find((s) => s.id === id)!
 
-function example(id: StyleTemplate['id'], sections: Section[] = VERSE_CHORUS): Score {
+export function example(id: StyleTemplate['id'], sections: Section[] = VERSE_CHORUS): Score {
   let s = withTracks(emptyScore({ bars: 8, melody: MELODY, chords: CHORDS }))
   s = applyStyle(s, style(id))
   for (const sec of sections) s = setSection(s, sec)
   return s
 }
 
-const POP = example('pop')
-const ROCK = example('rock')
+export const POP = example('pop')
+export const ROCK = example('rock')
 const PUNK = example('punk')
 const RNB = example('rnb')
 const BARE = { ...withTracks(emptyScore({ bars: 8, bpm: 100, melody: MELODY, chords: CHORDS, accompaniment: { comp: 'off', bass: 'off', drums: 'off' } })) }
 
 /** Shared fields of the stage-5 arrangement tasks. */
-const base = {
+export const base = {
   kind: 'arrange' as const,
   bars: 8,
   bpm: 100,

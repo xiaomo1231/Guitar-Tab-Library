@@ -5,6 +5,7 @@ import type { DrillQuestion, DrillResponse } from '@/drills/types'
 import { RhythmStaff } from '@/widgets/notation/RhythmStaff'
 import { Button } from '@/shared/ui/Button'
 import { cn } from '@/shared/lib/utils'
+import { METERS, tempoLabel } from '@/music/rhythm'
 
 type RhythmQ = Extract<DrillQuestion, { kind: 'rhythm_tap' | 'rhythm_echo' | 'rhythm_read' }>
 
@@ -40,6 +41,7 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
   const [beatIndex, setBeatIndex] = useState(-1)
   const [taps, setTaps] = useState<number[]>([])
   const [flash, setFlash] = useState(0)
+  const meter = METERS[q.meter ?? '4/4']
   const plan = useRef<Plan | null>(null)
   const tapsRef = useRef<number[]>([])
   const timers = useRef<Array<() => void>>([])
@@ -70,12 +72,20 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
     const listenBars = q.kind === 'rhythm_echo' ? 1 : 0
     const answerBeats = q.beats
     const totalBeats = q.countIn + listenBars * q.beats + answerBeats
-    const sched = engine.scheduleClicks(q.bpm, totalBeats, { accentEvery: q.kind === 'rhythm_tap' ? 4 : q.beats, startOffset: 0.25 })
-    const bs = sched.beatSeconds
+    // The metronome clicks in the meter's own unit (eighths in 6/8); everything else counts in quarter notes.
+    const perBar = meter.accents.length
+    const silent = q.kind === 'rhythm_tap' ? q.silentBars : []
+    const firstScored = Math.round((q.countIn + listenBars * q.beats) / meter.click)
+    const sched = engine.scheduleClicks(q.bpm / meter.click, Math.round(totalBeats / meter.click), {
+      strength: (i) => meter.accents[i % perBar]!,
+      muted: (i) => i >= firstScored && silent.includes(Math.floor((i - firstScored) / perBar)),
+      startOffset: 0.25,
+    })
+    const bs = 60 / q.bpm
     const listenStart = sched.startAt + q.countIn * bs
     const answerStart = listenStart + listenBars * q.beats * bs
     const answerEnd = answerStart + answerBeats * bs
-    const onsets = q.kind === 'rhythm_tap' ? Array.from({ length: q.beats }, (_, i) => i) : q.onsets
+    const onsets = q.onsets
     if (q.kind === 'rhythm_echo') engine.scheduleRhythmHits(onsets.map((o) => listenStart + o * bs))
     plan.current = {
       beatSeconds: bs,
@@ -99,7 +109,7 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
         onSubmit({ kind: 'taps', taps: [...tapsRef.current] })
       }),
     )
-  }, [q, disabled, onSubmit])
+  }, [q, meter, disabled, onSubmit])
 
   const tap = useCallback(() => {
     const p = plan.current
@@ -126,8 +136,9 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
     return () => window.removeEventListener('keydown', onKey)
   }, [phase, start, tap])
 
-  const countInBeats = q.countIn
-  const listenBeats = q.kind === 'rhythm_echo' ? q.beats : 0
+  // Counted in metronome clicks.
+  const countInBeats = Math.round(q.countIn / meter.click)
+  const listenBeats = q.kind === 'rhythm_echo' ? Math.round(q.beats / meter.click) : 0
   const phaseLabel: Record<Phase, string> = {
     idle: '按空格键或点击开始',
     countin: '预备…',
@@ -145,7 +156,10 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
         : beatIndex < countInBeats + listenBeats
           ? beatIndex - countInBeats
           : beatIndex - countInBeats - listenBeats
-  const barBeats = phase === 'countin' ? countInBeats : q.beats
+  const barBeats = meter.accents.length
+  // In a silent bar the lights go out too: the student has to keep the beat alone.
+  const hidden = q.kind === 'rhythm_tap' && beatIndex >= countInBeats && q.silentBars.includes(Math.floor(localBeat / barBeats))
+  const dot = localBeat < 0 || hidden ? -1 : localBeat % barBeats
 
   return (
     <div className="space-y-6">
@@ -157,18 +171,19 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
           )}
           aria-hidden={q.kind === 'rhythm_echo' && phase !== 'done'}
         >
-          <RhythmStaff onsets={q.onsets} beats={q.beats} />
+          <RhythmStaff onsets={q.onsets} rests={q.rests} meter={meter.id} />
           {q.kind === 'rhythm_echo' && <div className="pb-2 text-center text-xs text-muted-foreground">刚才的节奏型</div>}
         </div>
       )}
 
       <div className="flex items-center justify-center gap-3" aria-hidden="true">
-        {Array.from({ length: Math.max(1, Math.min(barBeats, 12)) }, (_, i) => (
+        {Array.from({ length: barBeats }, (_, i) => (
           <span
             key={`${phase}-${i}`}
             className={cn(
-              'h-3 w-3 rounded-full transition-all duration-100',
-              i === localBeat && phase !== 'idle' && phase !== 'done'
+              'rounded-full transition-all duration-100',
+              meter.accents[i] === 2 ? 'h-4 w-4' : meter.accents[i] === 1 ? 'h-3.5 w-3.5' : 'h-2.5 w-2.5',
+              i === dot && phase !== 'idle' && phase !== 'done'
                 ? phase === 'answer'
                   ? 'scale-150 bg-amber shadow-[0_0_14px_hsl(var(--amber))]'
                   : 'scale-125 bg-cyan shadow-[0_0_12px_hsl(var(--cyan))]'
@@ -205,7 +220,7 @@ export function RhythmPad({ question: q, deviceLatencyMs, disabled, onSubmit }: 
               {phaseLabel[phase]}
             </span>
             <span className="mt-2 font-mono text-xs text-muted-foreground">
-              SPACE · {q.bpm} BPM · 已打 {taps.length} 下
+              SPACE · {tempoLabel(meter.id, q.bpm)} · 已打 {taps.length} 下
             </span>
           </>
         )}

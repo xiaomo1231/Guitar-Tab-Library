@@ -160,7 +160,7 @@ export const STAGE1_LESSONS: Lesson[] = [
       },
       { type: 'scale', title: 'C 大调五声', tonic: 60, scale: 'pentatonic_major' },
       { type: 'scale', title: 'A 小调五声', tonic: 57, scale: 'pentatonic_minor' },
-      { type: 'tip', md: '吉他手：A 小调五声在第 5 品的“第一把位”是最常用的 solo 指型，在下一节课和第 9 课会反复用到。' },
+      { type: 'tip', md: '吉他手：A 小调五声在第 5 品的“第一把位”是最常用的 solo 指型，在后面的“布鲁斯音阶”和“音阶形状”两课会反复用到。' },
       { type: 'drill', id: 'd1', title: '五声与七声', module: 'E4', level: 2, count: 6, pass: 0.7 },
     ],
     creation: {

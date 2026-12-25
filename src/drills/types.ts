@@ -4,6 +4,7 @@ import type { Mode, RomanId } from '@/music/keys'
 import type { DegreeId, ScaleId } from '@/music/scales'
 import type { MelodyNote } from '@/music/melody'
 import type { SpelledNote } from '@/music/spelling'
+import type { MeterId } from '@/music/rhythm'
 import type { NoteMeasure } from '@/audio/pitch/analysis'
 import type { InstrumentId } from '@/entities/types'
 
@@ -109,7 +110,7 @@ export const MODULES: readonly ModuleInfo[] = [
     name: '跟拍',
     kind: 'rhythm',
     tagline: '稳住拍子',
-    description: '跟着节拍器用空格键打拍，测量每一下的毫秒偏差。速度逐级加快。',
+    description: '跟着节拍器用空格键打拍，测量每一下的毫秒偏差。有四三拍、八六拍、只打后拍，还有节拍器中途消失的题。',
     maxLevel: 5,
     secondsPerQuestion: 14,
   },
@@ -118,7 +119,7 @@ export const MODULES: readonly ModuleInfo[] = [
     name: '节奏模仿',
     kind: 'rhythm',
     tagline: '听一遍，打回来',
-    description: '听一小节节奏型，然后在下一小节用空格键打出来。四分、八分、附点、切分、十六分、三连音。',
+    description: '听一小节节奏型，然后在下一小节用空格键打出来。四分、八分、附点、切分、十六分、三连音，还有三拍子和八六拍。',
     maxLevel: 5,
     secondsPerQuestion: 16,
   },
@@ -244,8 +245,8 @@ export const MODULES: readonly ModuleInfo[] = [
     name: '乐理知识',
     kind: 'read',
     tagline: '把规则弄明白',
-    description: '时值与拍号、半音全音、大调音阶与调号、看音名判断音程、小调与关系调。',
-    maxLevel: 5,
+    description: '时值与拍号、半音全音、大调音阶与调号、看音名判断音程、小调与关系调，再到和弦构成、级数功能、七和弦、终止式、调式与借用和弦。',
+    maxLevel: 8,
     secondsPerQuestion: 10,
   },
   {
@@ -358,9 +359,22 @@ export interface RhythmTapQuestion extends QuestionBase {
   bpm: number
   /** Count-in beats before scoring starts. */
   countIn: number
-  /** Beats to tap (one tap per beat). */
+  /** Length of the scored part, in quarter notes. */
   beats: number
+  meter: MeterId
+  task: TapTask
+  /** Where to tap, in quarter notes from the start of the scored part. */
+  onsets: number[]
+  /** Bars of the scored part (0-based) in which the metronome is silent. */
+  silentBars: number[]
 }
+
+/**
+ * What to tap: every beat, only the downbeat, the backbeat (2 and 4), eighth
+ * notes, only the off-beats, the big beats of a compound meter, or every beat
+ * while the metronome drops out for a bar.
+ */
+export type TapTask = 'every' | 'downbeat' | 'backbeat' | 'eighths' | 'offbeats' | 'pulse' | 'gap'
 
 export interface RhythmPatternQuestion extends QuestionBase {
   kind: 'rhythm_echo' | 'rhythm_read'
@@ -368,9 +382,14 @@ export interface RhythmPatternQuestion extends QuestionBase {
   bpm: number
   countIn: number
   patternId: string
-  /** Expected onsets in beats from the start of the answer bar. */
+  /** Expected onsets in quarter notes from the start of the answer bar. */
   onsets: number[]
+  /** Silences to draw on the staff. */
+  rests?: number[]
+  /** Bar length in quarter notes. */
   beats: number
+  /** Defaults to 4/4. */
+  meter?: MeterId
 }
 
 export interface ProgressionQuestion extends QuestionBase {
@@ -414,13 +433,17 @@ export interface RhythmChoiceOption {
   id: string
   /** Onsets per bar. */
   bars: number[][]
+  /** Rests per bar. */
+  rests: number[][]
 }
 
 export interface RhythmChoiceQuestion extends QuestionBase {
   kind: 'rhythm_choice'
   module: 'E9'
   bpm: number
+  /** Bar length in quarter notes. */
   beatsPerBar: number
+  meter: MeterId
   options: RhythmChoiceOption[]
   answer: string
 }

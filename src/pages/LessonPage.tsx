@@ -111,9 +111,10 @@ function LessonView({ lesson }: { lesson: Lesson }) {
     )
   }
 
-  const drills = lesson.blocks.filter((b) => b.type === 'drill')
+  const drills = lesson.blocks.filter((b) => b.type === 'drill' && !b.optional)
   const drillsDone = drills.filter((b) => progress?.exercisesDone.includes((b as { id: string }).id)).length
   const completed = Boolean(progress?.completedAt)
+  const outline = lesson.blocks.flatMap((b, i) => (b.type === 'heading' ? [{ i, title: b.title }] : []))
 
   return (
     <div className="mx-auto max-w-3xl space-y-10">
@@ -140,11 +141,23 @@ function LessonView({ lesson }: { lesson: Lesson }) {
             </span>
           )}
         </div>
+        {outline.length > 1 && (
+          <nav aria-label="本课目录" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
+            {outline.map((o, n) => (
+              <button key={o.i} type="button" className="focus-ring rounded hover:text-foreground" onClick={() => document.getElementById(`part-${o.i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                <span className="num mr-1.5 text-amber">{n + 1}</span>
+                {o.title}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
       <div className="space-y-6">
         {lesson.blocks.map((b, i) => (
-          <LessonBlockView key={i} lessonId={lesson.id} block={b} done={b.type === 'drill' ? progress?.exercisesDone.includes(b.id) : undefined} onDrillPassed={(id) => void onDrillPassed(id)} />
+          <div key={i} id={b.type === 'heading' ? `part-${i}` : undefined} className="scroll-mt-20">
+            <LessonBlockView lessonId={lesson.id} block={b} done={b.type === 'drill' ? progress?.exercisesDone.includes(b.id) : undefined} onDrillPassed={(id) => void onDrillPassed(id)} />
+          </div>
         ))}
       </div>
 

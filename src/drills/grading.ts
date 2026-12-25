@@ -54,7 +54,7 @@ export function gradeQuestion(q: DrillQuestion, r: DrillResponse): GradeResult {
       return gradeDegree(q, r)
     case 'rhythm_tap':
       return gradeTaps(
-        Array.from({ length: q.beats }, (_, i) => i),
+        q.onsets,
         q.beats,
         q.bpm,
         r,
@@ -95,7 +95,7 @@ export function expectedLabel(q: DrillQuestion): string {
     case 'chord_inversion':
       return inversionOptionLabel(q.answer)
     case 'rhythm_tap':
-      return `每拍一下，共 ${q.beats} 拍`
+      return `共 ${q.onsets.length} 下`
     case 'rhythm_echo':
     case 'rhythm_read':
       return `${q.onsets.length} 个音的节奏型`

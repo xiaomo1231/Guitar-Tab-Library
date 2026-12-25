@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Award, History, Play, RotateCcw, Timer, TrendingDown, TrendingUp, Zap } from 'lucide-react'
 import * as engine from '@/audio/engine'
 import type { DrillQuestion, DrillResponse, GradeResult, ModuleId } from '@/drills/types'
+import { questionKey } from '@/drills/generators'
+import type { DrillStep } from '@/course/types'
 import { moduleInfo } from '@/drills/types'
 import { levelTitles } from '@/drills/levels'
 import type { ActiveRun, SessionKind } from '@/entities/types'
@@ -48,6 +50,11 @@ export interface DrillRunnerProps {
    * mastery as usual but never move the module level up or down.
    */
   questions?: DrillQuestion[]
+  /**
+   * What to ask, question by question (lesson drills): each step may switch
+   * module and level and pin a tempo, meter or task. Wraps when shorter than `count`.
+   */
+  steps?: readonly DrillStep[]
   /** Called after each fixed question has been answered and saved. */
   onAnswered?: (question: DrillQuestion, index: number) => void
   /**
@@ -86,7 +93,7 @@ function comboBonus(combo: number): number {
   return 0
 }
 
-export function DrillRunner({ module, kind, count: countProp, levelOverride, focusSkills, timeLimitSec, onDone, headerExtra, questions: questionsProp, onAnswered, run: runProp }: DrillRunnerProps) {
+export function DrillRunner({ module, kind, count: countProp, levelOverride, focusSkills, timeLimitSec, onDone, headerExtra, questions: questionsProp, steps, onAnswered, run: runProp }: DrillRunnerProps) {
   const run = timeLimitSec ? undefined : runProp
   // A resumed run replaces the fixed list with the one it saved.
   const fixed = useRef<DrillQuestion[] | undefined>(questionsProp)
@@ -108,6 +115,8 @@ export function DrillRunner({ module, kind, count: countProp, levelOverride, foc
   const [lastXp, setLastXp] = useState<{ amount: number; key: number } | null>(null)
   const stats = useRef({ correct: 0, creditSum: 0, xp: 0, bestCombo: 0, levelBefore: 0, levelAfter: 0, timing: [] as number[] })
   const finished = useRef(false)
+  /** Keys of the last few questions, so the same one does not come straight back. */
+  const recent = useRef<string[]>([])
 
   const fetchQuestion = useCallback(
     async (avoid?: string, at = 0) => {
@@ -118,16 +127,22 @@ export function DrillRunner({ module, kind, count: countProp, levelOverride, foc
         setResponse(null)
         return
       }
-      const q = await DrillService.nextQuestion(module, {
-        ...(levelOverride ? { levelOverride } : {}),
+      const step = steps?.length ? steps[at % steps.length] : undefined
+      const level = step?.level ?? levelOverride
+      const q = await DrillService.nextQuestion(step?.module ?? module, {
+        ...(level ? { levelOverride: level } : {}),
+        ...(step ? { variant: step } : {}),
+        recent: recent.current,
         ...(focusSkills ? { focusSkills } : {}),
         ...(avoid ? { avoidAnswer: avoid } : {}),
       })
+      const key = questionKey(q)
+      if (key) recent.current = [...recent.current, key].slice(-6)
       setQuestion(q)
       setResult(null)
       setResponse(null)
     },
-    [module, levelOverride, focusSkills],
+    [module, levelOverride, focusSkills, steps],
   )
 
   const begin = async () => {
@@ -282,11 +297,11 @@ export function DrillRunner({ module, kind, count: countProp, levelOverride, foc
 
         if (res.level.after !== res.level.before) {
           s.levelAfter = res.level.after
-          const titles = levelTitles(module)
+          const titles = levelTitles(question.module)
           const title = titles[res.level.after - 1]?.title ?? ''
           if (res.level.after > res.level.before) {
-            toast({ title: `升级！${moduleInfo(module).name} · 第 ${res.level.after} 级`, description: title, variant: 'success' })
-            for (const b of await BadgeService.checkLevel(module, res.level.after)) {
+            toast({ title: `升级！${moduleInfo(question.module).name} · 第 ${res.level.after} 级`, description: title, variant: 'success' })
+            for (const b of await BadgeService.checkLevel(question.module, res.level.after)) {
               toast({ title: `获得徽章「${b.name}」`, description: b.description, variant: 'success' })
             }
           } else {

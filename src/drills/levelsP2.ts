@@ -35,13 +35,13 @@ export const DICTATION_LEVELS: ReadonlyArray<LevelInfo & { notes: number; maxLea
   { level: 6, title: '含变化音', notes: 8, maxLeap: 3, chromatic: true },
 ]
 
-export const RHYTHM_CHOICE_LEVELS: ReadonlyArray<LevelInfo & { patternLevel: number; bars: number; bpm: number }> = [
-  { level: 1, title: '四分 / 八分', patternLevel: 1, bars: 1, bpm: 84 },
-  { level: 2, title: '附点 / 切分', patternLevel: 2, bars: 1, bpm: 84 },
-  { level: 3, title: '十六分', patternLevel: 3, bars: 1, bpm: 76 },
-  { level: 4, title: '三连音', patternLevel: 4, bars: 1, bpm: 76 },
-  { level: 5, title: '休止与弱起', patternLevel: 5, bars: 1, bpm: 84 },
-  { level: 6, title: '2 小节', patternLevel: 5, bars: 2, bpm: 84 },
+export const RHYTHM_CHOICE_LEVELS: ReadonlyArray<LevelInfo & { patternLevel: number; bars: number; bpms: number[] }> = [
+  { level: 1, title: '四分 / 八分', patternLevel: 1, bars: 1, bpms: [72, 84, 96, 108] },
+  { level: 2, title: '附点 / 切分', patternLevel: 2, bars: 1, bpms: [72, 84, 96] },
+  { level: 3, title: '十六分', patternLevel: 3, bars: 1, bpms: [64, 72, 80] },
+  { level: 4, title: '三连音', patternLevel: 4, bars: 1, bpms: [64, 72, 80] },
+  { level: 5, title: '休止与弱起', patternLevel: 5, bars: 1, bpms: [72, 84, 96] },
+  { level: 6, title: '2 小节', patternLevel: 5, bars: 2, bpms: [72, 84, 96] },
 ]
 
 // ---------------------------------------------------------------------------
@@ -106,14 +106,17 @@ export const NOTE_NAME_LEVELS: ReadonlyArray<
   { level: 5, title: '大谱表混合', clefs: ['treble', 'bass'], low: { treble: 57, bass: 40 }, high: { treble: 84, bass: 62 }, accidentals: true },
 ]
 
-export type TheoryTopic = 'rhythm' | 'pitch' | 'major' | 'interval' | 'minor'
+export type TheoryTopic = 'rhythm' | 'meter' | 'pitch' | 'major' | 'interval' | 'minor' | 'triad' | 'roman' | 'seventh' | 'cadence' | 'mode' | 'chromatic'
 
 export const THEORY_LEVELS: ReadonlyArray<LevelInfo & { topics: TheoryTopic[] }> = [
-  { level: 1, title: '时值与拍号', topics: ['rhythm'] },
+  { level: 1, title: '时值与拍号', topics: ['rhythm', 'meter'] },
   { level: 2, title: '音名 · 半音与全音', topics: ['rhythm', 'pitch'] },
   { level: 3, title: '大调音阶与调号', topics: ['pitch', 'major'] },
   { level: 4, title: '音程（看音名）', topics: ['major', 'interval'] },
   { level: 5, title: '小调与关系调', topics: ['interval', 'minor'] },
+  { level: 6, title: '三和弦与级数', topics: ['triad', 'roman'] },
+  { level: 7, title: '七和弦与终止式', topics: ['roman', 'seventh', 'cadence'] },
+  { level: 8, title: '调式、借用与副属', topics: ['seventh', 'mode', 'chromatic'] },
 ]
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,18 @@
+import type { DrillVariant } from '@/drills/generators'
 import type { ModuleId } from '@/drills/types'
 import type { MelodyNote } from '@/music/melody'
 import type { ScaleId } from '@/music/scales'
-import type { RhythmFigure } from '@/music/rhythm'
+import type { MeterId, RhythmFigure } from '@/music/rhythm'
 import type { ChordTypeId } from '@/music/chords'
 import type { Mode, RomanId } from '@/music/keys'
 import type { Accompaniment, ChordSlot, Score, ScoreNote, Section, SectionLabel, Track, TrackKind } from '@/music/score'
 import type { NonChordTone } from '@/analysis/ruleEngine'
+
+/** One question of a lesson drill. */
+export interface DrillStep extends DrillVariant {
+  module?: ModuleId
+  level?: number
+}
 
 /**
  * Lesson content is plain data. Text uses a tiny markdown subset rendered by
@@ -17,7 +24,15 @@ export type LessonBlock =
   /** Notes / chords to play, optionally drawn on a staff. */
   | { type: 'listen'; title: string; notes?: MelodyNote[]; chords?: number[][]; bpm?: number; staff?: boolean; keyTonic?: number; caption?: string }
   /** A rhythm on a one-line staff with a play button. */
-  | { type: 'rhythm'; title: string; onsets: number[]; beats?: number; bpm?: number; caption?: string }
+  | { type: 'rhythm'; title: string; onsets: number[]; beats?: number; /** Sets bar length and accents; default follows `beats`. */ meter?: MeterId; rests?: number[]; bpm?: number; caption?: string }
+  /** Starts a new part of the lesson; listed in the page's outline. */
+  | { type: 'heading'; title: string }
+  /** A quick check while reading. The first option is the right one; the page shuffles them. Never blocks completion. */
+  | { type: 'quiz'; question: string; options: string[]; why: string; notes?: MelodyNote[]; chords?: number[][]; onsets?: number[]; meter?: MeterId; bpm?: number }
+  /** What usually goes wrong, and how to fix it. */
+  | { type: 'mistakes'; items: Array<{ wrong: string; fix: string }> }
+  /** What to take away from the lesson. */
+  | { type: 'recap'; items: string[] }
   /** Highlight notes on the student's instrument. */
   | { type: 'instrument'; title: string; notes: number[]; labels?: string[]; rootPc?: number; mode?: 'positions' | 'all'; caption?: string }
   /** A scale: staff + instrument map + play. */
@@ -37,6 +52,10 @@ export type LessonBlock =
       level: number
       count: number
       pass?: number
+      /** Question by question: may switch module and level, or pin tempo, meter, task… `count` still sets how many. */
+      steps?: DrillStep[]
+      /** Extra practice: never needed to complete the lesson. */
+      optional?: boolean
       /** Used instead when the student has no instrument (for I1 drills). */
       noInstrument?: { module: ModuleId; level: number }
     }

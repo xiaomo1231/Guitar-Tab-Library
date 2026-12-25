@@ -2,7 +2,7 @@ import { chordNotes, chordTypeById, INVERSION_LABEL, type ChordTypeId } from '@/
 import { DIRECTION_LABEL, intervalById, type IntervalDirection, type IntervalId } from '@/music/intervals'
 import { COMFORTABLE_TONICS, voiceRoman, type Mode } from '@/music/keys'
 import { createRng, randomSeed, type Rng } from '@/music/random'
-import { rhythmPatternsForLevel } from '@/music/rhythm'
+import { METERS, rhythmPatternById, rhythmPatternsForLevel, tempoLabel, type MeterId } from '@/music/rhythm'
 import { degreeLabel, scaleById, scaleNotes, semitoneFromDegree, type DegreeId, type ScaleId } from '@/music/scales'
 import {
   CHORD_LEVELS,
@@ -16,6 +16,7 @@ import {
 } from './levels'
 import { chordSkill, degreeSkill, intervalSkill, inversionSkill, pitchSkill, rhythmFigureSkill, rhythmTempoSkill, scaleSkill } from './skills'
 import type { InstrumentId } from '@/entities/types'
+import type { TheoryTopic } from './levelsP2'
 import {
   generateBassLineQ,
   generateDictationQ,
@@ -37,6 +38,7 @@ import type {
   RhythmPatternQuestion,
   RhythmTapQuestion,
   ScaleQuestion,
+  TapTask,
 } from './types'
 
 /** Comfortable melodic register for single notes: G3 … G5. */
@@ -57,6 +59,22 @@ export interface GenerateOptions {
   octaveEquivalence?: boolean
   /** Instrument modules: which instrument the task is for. */
   instrument?: InstrumentId
+  /** Pin parts of the question (lesson drills spell out their variety). */
+  variant?: DrillVariant
+}
+
+/** What a lesson may pin about one question; everything else stays random. */
+export interface DrillVariant {
+  /** Rhythm modules: quarter notes per minute. */
+  bpm?: number
+  /** R1–R3, E9. */
+  meter?: MeterId
+  /** R1. */
+  task?: TapTask
+  /** R2 / R3: a pattern from the bank. */
+  pattern?: string
+  /** T1. */
+  topic?: TheoryTopic
 }
 
 export function generateQuestion(module: ModuleId, level: number, opts: GenerateOptions = {}): DrillQuestion {
@@ -75,11 +93,11 @@ export function generateQuestion(module: ModuleId, level: number, opts: Generate
     case 'E5':
       return generateChord(lvl, seed, rng, opts)
     case 'R1':
-      return generateRhythmTap(lvl, seed)
+      return generateRhythmTap(lvl, seed, rng, opts.variant)
     case 'R2':
-      return generateRhythmPattern('R2', lvl, seed, rng)
+      return generateRhythmPattern('R2', lvl, seed, rng, opts.variant)
     case 'R3':
-      return generateRhythmPattern('R3', lvl, seed, rng)
+      return generateRhythmPattern('R3', lvl, seed, rng, opts.variant)
     case 'E6':
       return generateProgressionQ(lvl, seed, rng, opts)
     case 'E7':
@@ -87,7 +105,7 @@ export function generateQuestion(module: ModuleId, level: number, opts: Generate
     case 'E8':
       return generateDictationQ(lvl, seed, rng)
     case 'E9':
-      return generateRhythmChoiceQ(lvl, seed, rng)
+      return generateRhythmChoiceQ(lvl, seed, rng, opts.variant)
     case 'S1':
     case 'S2':
     case 'S3':
@@ -103,6 +121,29 @@ export function generateQuestion(module: ModuleId, level: number, opts: Generate
     case 'I1':
     case 'I2':
       return generatePlayQ(module, lvl, seed, rng, opts)
+  }
+}
+
+/**
+ * What makes two questions feel the same, so a drill can avoid asking one
+ * again shortly after. Null when repeats are part of the exercise (e.g.
+ * higher or lower).
+ */
+export function questionKey(q: DrillQuestion): string | null {
+  switch (q.kind) {
+    case 'rhythm_tap':
+      return `${q.meter}|${q.task}|${q.bpm}`
+    case 'rhythm_echo':
+    case 'rhythm_read':
+      return q.patternId
+    case 'rhythm_choice':
+      return q.answer
+    case 'theory':
+      return q.prompt
+    case 'progression':
+      return `${q.mode}|${q.answer.join('-')}`
+    default:
+      return null
   }
 }
 
@@ -309,8 +350,43 @@ function generateChord(level: number, seed: number, rng: Rng, opts: GenerateOpti
 // R1 tap along
 // ---------------------------------------------------------------------------
 
-function generateRhythmTap(level: number, seed: number): RhythmTapQuestion {
+const TAP_TASK: Record<TapTask, string> = {
+  every: '每一拍按一下',
+  downbeat: '只按每小节的第一拍（强拍），其余的拍在心里数',
+  backbeat: '只按第 2、4 拍（后拍），1、3 拍在心里数',
+  eighths: '每拍按两下：正拍和“&”都要按',
+  offbeats: '只按“&”（反拍），正拍留给节拍器',
+  pulse: '每小节只按两下：1 和 4，也就是两个大拍',
+  gap: '每一拍按一下。中间有一小节节拍器会消失，你要继续按，等它回来时还在拍点上',
+}
+
+/** Onsets (quarter notes) of a tapping task over `bars` bars. */
+export function tapOnsets(meter: MeterId, task: TapTask, bars: number): number[] {
+  const m = METERS[meter]
+  const clicks = m.accents.length
+  const inBar: number[] =
+    task === 'downbeat'
+      ? [0]
+      : task === 'backbeat'
+        ? [1, 3].filter((b) => b < m.bar)
+        : task === 'pulse'
+          ? m.accents.flatMap((a, i) => (a > 0 ? [i * m.click] : []))
+          : task === 'eighths'
+            ? Array.from({ length: m.bar * 2 }, (_, i) => i * 0.5)
+            : task === 'offbeats'
+              ? Array.from({ length: m.bar }, (_, i) => i + 0.5)
+              : Array.from({ length: clicks }, (_, i) => i * m.click)
+  return Array.from({ length: bars }, (_, b) => inBar.map((o) => b * m.bar + o)).flat()
+}
+
+function generateRhythmTap(level: number, seed: number, rng: Rng, variant: DrillVariant = {}): RhythmTapQuestion {
   const cfg = RHYTHM_TAP_LEVELS[level - 1]!
+  const plans = cfg.plans.filter((p) => (!variant.meter || p.meter === variant.meter) && (!variant.task || p.task === variant.task))
+  const plan = { ...rng.pick(plans.length ? plans : cfg.plans), ...(variant.meter ? { meter: variant.meter } : {}), ...(variant.task ? { task: variant.task } : {}) }
+  const bpm = variant.bpm ?? rng.pick(cfg.bpms)
+  const m = METERS[plan.meter]
+  // Sparse tasks and gaps need more bars to be worth judging.
+  const bars = plan.task === 'gap' || plan.task === 'downbeat' || plan.task === 'backbeat' ? 4 : m.bar === 4 ? 2 : m.bar === 3 ? 3 : 4
   return {
     id: questionId('R1', seed),
     kind: 'rhythm_tap',
@@ -318,10 +394,14 @@ function generateRhythmTap(level: number, seed: number): RhythmTapQuestion {
     level,
     seed,
     skillIds: [rhythmTempoSkill(cfg.bpm)],
-    prompt: `跟着节拍器，每一拍按一次空格键（${cfg.bpm} BPM，先听 4 拍预备）。`,
-    bpm: cfg.bpm,
-    countIn: 4,
-    beats: cfg.beats,
+    prompt: `${m.name}（${m.feel}），${tempoLabel(plan.meter, bpm)}。先听一小节预备，然后${TAP_TASK[plan.task]}。`,
+    bpm,
+    countIn: m.bar,
+    beats: bars * m.bar,
+    meter: plan.meter,
+    task: plan.task,
+    onsets: tapOnsets(plan.meter, plan.task, bars),
+    silentBars: plan.task === 'gap' ? [2] : [],
   }
 }
 
@@ -329,12 +409,17 @@ function generateRhythmTap(level: number, seed: number): RhythmTapQuestion {
 // R2 echo / R3 read
 // ---------------------------------------------------------------------------
 
-function generateRhythmPattern(module: 'R2' | 'R3', level: number, seed: number, rng: Rng): RhythmPatternQuestion {
+function generateRhythmPattern(module: 'R2' | 'R3', level: number, seed: number, rng: Rng, variant: DrillVariant = {}): RhythmPatternQuestion {
   const cfg = RHYTHM_PATTERN_LEVELS[level - 1]!
   // Prefer patterns of exactly this level, fall back to anything unlocked.
-  const exact = rhythmPatternsForLevel(level).filter((p) => p.level === level)
-  const pool = exact.length > 0 ? exact : rhythmPatternsForLevel(level)
-  const pattern = rng.pick(pool)
+  const unlocked = rhythmPatternsForLevel(level).filter((p) => !variant.meter || (p.meter ?? '4/4') === variant.meter)
+  const exact = unlocked.filter((p) => p.level === level)
+  const pool = exact.length > 0 ? exact : unlocked.length > 0 ? unlocked : rhythmPatternsForLevel(level)
+  const pattern = variant.pattern ? rhythmPatternById(variant.pattern) : rng.pick(pool)
+  const meter = pattern.meter ?? '4/4'
+  const m = METERS[meter]
+  const bpm = variant.bpm ?? rng.pick(cfg.bpms)
+  const tempo = tempoLabel(meter, bpm)
   return {
     id: questionId(module, seed),
     kind: module === 'R2' ? 'rhythm_echo' : 'rhythm_read',
@@ -344,13 +429,15 @@ function generateRhythmPattern(module: 'R2' | 'R3', level: number, seed: number,
     skillIds: pattern.figures.map(rhythmFigureSkill),
     prompt:
       module === 'R2'
-        ? `先听一小节节奏（${cfg.bpm} BPM），下一小节用空格键打出同样的节奏。`
-        : `看谱，跟着节拍器用空格键打出这一小节（${cfg.bpm} BPM，先听 4 拍预备）。`,
-    bpm: cfg.bpm,
-    countIn: 4,
+        ? `先听一小节${m.name}的节奏（${tempo}），下一小节用空格键打出同样的节奏。`
+        : `看谱，跟着节拍器用空格键打出这一小节${m.name}（${tempo}，先听一小节预备）。`,
+    bpm,
+    countIn: m.bar,
     patternId: pattern.id,
     onsets: [...pattern.onsets],
+    ...(pattern.rests ? { rests: [...pattern.rests] } : {}),
     beats: pattern.beats,
+    meter,
   }
 }
 

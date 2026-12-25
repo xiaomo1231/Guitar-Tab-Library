@@ -110,11 +110,11 @@ export const CourseService = {
     return next
   },
 
-  /** Complete the lesson when every drill passed and a creation is saved. Returns XP awarded (0 if not completed now). */
+  /** Complete the lesson when every required drill passed and a creation is saved. Returns XP awarded (0 if not completed now). */
   async completeIfReady(lesson: Lesson): Promise<{ completed: boolean; xp: number; unlockedStage: number | null; badges: BadgeInfo[] }> {
     const p = await this.progress(lesson.id)
     if (p.completedAt) return { completed: false, xp: 0, unlockedStage: null, badges: [] }
-    const drills = lesson.blocks.filter((b) => b.type === 'drill').map((b) => (b as { id: string }).id)
+    const drills = lesson.blocks.flatMap((b) => (b.type === 'drill' && !b.optional ? [b.id] : []))
     const ready = drills.every((d) => p.exercisesDone.includes(d)) && Boolean(p.compositionId)
     if (!ready) return { completed: false, xp: 0, unlockedStage: null, badges: [] }
     await getDb().lessonProgress.put({ ...p, completedAt: Date.now(), updatedAt: Date.now() })

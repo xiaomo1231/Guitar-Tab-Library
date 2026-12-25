@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Lightbulb, Play, RotateCcw, Square } from 'lucide-react'
+import { Check, Lightbulb, ListChecks, Play, RotateCcw, TriangleAlert } from 'lucide-react'
 import * as engine from '@/audio/engine'
 import type { LessonBlock } from '@/course/types'
 import { useProfileStore } from '@/features/profile/profileStore'
@@ -9,7 +9,6 @@ import { RunService } from '@/services/runService'
 import { moduleInfo } from '@/drills/types'
 import { degreeFromSemitone, degreeLabel, scaleById, scaleNotes } from '@/music/scales'
 import { MelodyStaff } from '@/widgets/notation/MelodyStaff'
-import { RhythmStaff } from '@/widgets/notation/RhythmStaff'
 import { InstrumentView } from '@/widgets/instrument/InstrumentView'
 import { DrillRunner, type DrillSummary } from '@/widgets/drill/DrillRunner'
 import { RangeCalibration } from '@/widgets/pitch/RangeCalibration'
@@ -17,9 +16,11 @@ import { signatureTonic } from '@/course/rules'
 import { Button } from '@/shared/ui/Button'
 import { cn } from '@/shared/lib/utils'
 import { LessonText } from './LessonText'
-import { ScoreNotation } from '@/widgets/notation/ScoreNotation'
-import { scoreFromNotes } from '@/music/score'
 import { ChordBlock, ProgressionBlock, SongBlock } from './HarmonyBlocks'
+import { ListenBlock } from './ListenBlock'
+import { QuizBlock } from './QuizBlock'
+import { RhythmBlock } from './RhythmBlock'
+import { Frame, PlayButton } from './Frame'
 
 function usePlayback() {
   const [playing, setPlaying] = useState(false)
@@ -31,26 +32,6 @@ function usePlayback() {
     engine.onAudioTime(endAt, () => setPlaying(false))
   }
   return { playing, play }
-}
-
-function Frame({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <figure className="rounded-2xl border border-border/80 bg-card p-5 surface-gradient">
-      <figcaption className="mb-3 flex items-center justify-between gap-4">
-        <span className="font-medium">{title}</span>
-        {action}
-      </figcaption>
-      {children}
-    </figure>
-  )
-}
-
-function PlayButton({ playing, onClick }: { playing: boolean; onClick: () => void }) {
-  return (
-    <Button variant="outline" size="sm" onClick={onClick}>
-      {playing ? <Square /> : <Play />} {playing ? '播放中' : '播放'}
-    </Button>
-  )
 }
 
 export function LessonBlockView({ block, done, onDrillPassed, lessonId }: { block: LessonBlock; done?: boolean; onDrillPassed?: (id: string) => void; lessonId?: string }) {
@@ -67,41 +48,46 @@ export function LessonBlockView({ block, done, onDrillPassed, lessonId }: { bloc
           <LessonText md={block.md} className="text-sm leading-6" />
         </div>
       )
-    case 'listen': {
-      const beat = 60 / (block.bpm ?? 90)
-      const events: engine.NoteEvent[] = []
-      let t = 0
-      for (const chord of block.chords ?? []) {
-        chord.forEach((m) => events.push({ midi: m, duration: 1.1, at: t, velocity: 0.7 }))
-        t += 1.2
-      }
-      for (const n of block.notes ?? []) {
-        events.push({ midi: n.midi, duration: n.beats * beat * 0.92, at: t })
-        t += n.beats * beat
-      }
+    case 'listen':
+      return <ListenBlock block={block} />
+    case 'rhythm':
+      return <RhythmBlock block={block} />
+    case 'heading':
+      return <h2 className="scroll-mt-24 border-t border-border/60 pt-8 text-2xl font-semibold">{block.title}</h2>
+    case 'quiz':
+      return <QuizBlock block={block} />
+    case 'mistakes':
       return (
-        <Frame title={block.title} action={<PlayButton playing={playing} onClick={() => void play(events)} />}>
-          {block.staff && block.notes && <ScoreNotation score={scoreFromNotes(block.notes, { tonic: block.keyTonic ?? 60 })} chordLabels="none" />}
-          {block.caption && <p className="mt-2 text-sm text-muted-foreground">{block.caption}</p>}
-        </Frame>
+        <section className="rounded-2xl border border-border/80 bg-card p-5">
+          <div className="mb-3 flex items-center gap-2 font-medium">
+            <TriangleAlert className="h-4 w-4 text-amber" /> 容易出错的地方
+          </div>
+          <ul className="space-y-3 text-sm leading-6">
+            {block.items.map((m) => (
+              <li key={m.wrong}>
+                <div className="font-medium text-foreground">{m.wrong}</div>
+                <div className="text-muted-foreground">{m.fix}</div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )
-    }
-    case 'rhythm': {
-      const beat = 60 / (block.bpm ?? 90)
-      const beats = block.beats ?? 4
-      const playRhythm = async () => {
-        await engine.ensureAudio()
-        engine.stopAll()
-        const sched = engine.scheduleClicks(block.bpm ?? 90, beats * 2, { accentEvery: beats })
-        engine.scheduleRhythmHits([...block.onsets, ...block.onsets.map((o) => o + beats)].map((o) => sched.startAt + o * beat))
-      }
+    case 'recap':
       return (
-        <Frame title={block.title} action={<PlayButton playing={false} onClick={() => void playRhythm()} />}>
-          <RhythmStaff onsets={block.onsets} beats={beats} />
-          {block.caption && <p className="mt-1 text-sm text-muted-foreground">{block.caption}</p>}
-        </Frame>
+        <section className="rounded-2xl border border-success/30 bg-success/5 p-5">
+          <div className="mb-3 flex items-center gap-2 font-medium">
+            <ListChecks className="h-4 w-4 text-success" /> 这一课记住这几句
+          </div>
+          <ul className="space-y-2 text-sm leading-6 text-foreground/85">
+            {block.items.map((x) => (
+              <li key={x} className="flex gap-2.5">
+                <Check className="mt-1 h-4 w-4 shrink-0 text-success" />
+                <span>{x}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )
-    }
     case 'instrument':
       return (
         <Frame
@@ -185,6 +171,8 @@ function LessonDrill({ block, done, onPassed, runId }: { block: Extract<LessonBl
   const module = useFallback ? block.noInstrument!.module : block.module
   const level = useFallback ? block.noInstrument!.level : block.level
   const info = moduleInfo(module)
+  const steps = useFallback ? undefined : block.steps
+  const mixed = steps?.some((x) => (x.module ?? module) !== module || (x.level ?? level) !== level)
   const pass = block.pass ?? 0.7
   const needsRange = info.kind === 'sing' && !profile.vocalRange
 
@@ -198,11 +186,11 @@ function LessonDrill({ block, done, onPassed, runId }: { block: Extract<LessonBl
   }
 
   return (
-    <div className={cn('rounded-2xl border p-5', done ? 'border-success/40 bg-success/5' : 'border-amber/40 bg-amber-soft/15')}>
+    <div className={cn('rounded-2xl border p-5', done ? 'border-success/40 bg-success/5' : block.optional ? 'border-border/80 bg-card' : 'border-amber/40 bg-amber-soft/15')}>
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="text-xs text-muted-foreground">
-            课内练习 · {info.name} · 第 {level} 级 · {block.count} 题 · {Math.round(pass * 100)}% 通过
+            {block.optional ? '挑战（选做）' : '课内练习'} · {mixed ? '混合题型' : `${info.name} · 第 ${level} 级`} · {block.count} 题 · {Math.round(pass * 100)}% 通过
           </div>
           <div className="mt-1 font-display text-lg font-semibold">{block.title}</div>
         </div>
@@ -242,7 +230,7 @@ function LessonDrill({ block, done, onPassed, runId }: { block: Extract<LessonBl
               />
             </div>
           ) : (
-            <DrillRunner key={runKey} module={module} kind="free" count={block.count} levelOverride={level} onDone={onDone} {...(runId ? { run: { id: runId, title: `课内练习 · ${block.title}` } } : {})} />
+            <DrillRunner key={runKey} module={module} kind="free" count={block.count} levelOverride={level} {...(steps ? { steps } : {})} onDone={onDone} {...(runId ? { run: { id: runId, title: `课内练习 · ${block.title}` } } : {})} />
           )}
         </div>
       )}

@@ -311,7 +311,15 @@ export interface ClickSchedule {
 export function scheduleClicks(
   bpm: number,
   beats: number,
-  opts: { startOffset?: number; accentEvery?: number; muted?: (beatIndex: number) => boolean; /** Absolute start time (overrides startOffset). */ at?: number } = {},
+  opts: {
+    startOffset?: number
+    accentEvery?: number
+    /** Strength of each click (2 strong, 1 medium, 0 weak); replaces accentEvery. */
+    strength?: (beatIndex: number) => 0 | 1 | 2
+    muted?: (beatIndex: number) => boolean
+    /** Absolute start time (overrides startOffset). */
+    at?: number
+  } = {},
 ): ClickSchedule {
   const beatSeconds = 60 / bpm
   const startAt = opts.at ?? Tone.now() + (opts.startOffset ?? 0.15)
@@ -320,9 +328,9 @@ export function scheduleClicks(
     const t = startAt + i * beatSeconds
     times.push(t)
     if (opts.muted?.(i)) continue
-    const accent = opts.accentEvery ? i % opts.accentEvery === 0 : false
-    const inst = accent ? accentClick : click
-    inst?.play(accent ? 'G4' : 'C4', 0.05, t)
+    const strength = opts.strength ? opts.strength(i) : opts.accentEvery && i % opts.accentEvery === 0 ? 2 : 0
+    const inst = strength === 2 ? accentClick : click
+    inst?.play(strength === 2 ? 'G4' : strength === 1 ? 'F4' : 'C4', 0.05, t)
   }
   return { times, startAt, endAt: startAt + beats * beatSeconds, beatSeconds }
 }

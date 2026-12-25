@@ -5,15 +5,23 @@ export interface Figure {
   /** Length in beats. */
   beats: number
   tupletGroup?: number
+  /** Held over from the figure before it (drawn with a tie, not struck again). */
+  tied?: boolean
 }
 
 /**
  * Turn onsets into VexFlow durations. Each onset lasts until the next onset
  * (or the bar end); gaps that start on a non-onset are rests. Triplets are
- * detected as runs of 1/3-beat figures.
+ * detected as runs of 1/3-beat figures. `rests` cut the note before them short.
  */
-export function figuresFromOnsets(onsets: readonly number[], beats: number): Figure[] {
+export function figuresFromOnsets(onsets: readonly number[], beats: number, rests: readonly number[] = []): Figure[] {
   const out: Figure[] = []
+  if (rests.length) {
+    const marks = [...onsets.map((at) => ({ at, rest: false })), ...rests.map((at) => ({ at, rest: true }))].sort((a, b) => a.at - b.at)
+    if (marks[0]!.at > 0.0001) pushDuration(out, marks[0]!.at, true)
+    marks.forEach((m, i) => pushDuration(out, (marks[i + 1]?.at ?? beats) - m.at, m.rest))
+    return out
+  }
   const sorted = [...onsets].sort((a, b) => a - b)
   // Leading rest when the bar does not start on an onset.
   if (sorted.length === 0 || sorted[0]! > 0.0001) {
@@ -53,11 +61,13 @@ function pushDuration(out: Figure[], length: number, rest: boolean): void {
       return
     }
   }
-  // Compound lengths: split greedily (e.g. 2.5 = half + eighth tied; we skip ties for rhythm-only staves).
+  // Compound lengths: split greedily (e.g. 2.5 = half + eighth tied; the later parts are tied).
   let remaining = l
+  let first = true
   for (const [b, d, dots] of table) {
     while (remaining >= b - 0.001) {
-      out.push({ duration: d, dots, rest, beats: b })
+      out.push({ duration: d, dots, rest, beats: b, ...(first || rest ? {} : { tied: true }) })
+      first = false
       remaining -= b
     }
   }

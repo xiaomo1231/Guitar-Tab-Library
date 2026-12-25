@@ -28,7 +28,7 @@ export interface PlacementSectionDef {
 
 export const PLACEMENT_SECTIONS: readonly PlacementSectionDef[] = [
   { id: 'T1', title: '音高比较', module: 'E1', maxQuestions: 6, maxLevel: 5, intro: '先热身：两个音，谁高谁低。' },
-  { id: 'T2', title: '跟拍', module: 'R1', maxQuestions: 1, maxLevel: 1, intro: '跟着节拍器用空格键打 8 拍。' },
+  { id: 'T2', title: '跟拍', module: 'R1', maxQuestions: 1, maxLevel: 1, intro: '跟着节拍器用空格键打拍，每拍一下。' },
   { id: 'T3', title: '识谱', module: 'N1', maxQuestions: 6, maxLevel: 4, intro: '看五线谱上的音，选出它的音名。没学过五线谱也没关系，直接跳过。' },
   { id: 'T4', title: '音程', module: 'E2', maxQuestions: 8, maxLevel: 5, intro: '两个音之间的距离叫什么。' },
   { id: 'T5', title: '和弦性质', module: 'E5', maxQuestions: 6, maxLevel: 4, intro: '明亮还是暗，几层音。' },

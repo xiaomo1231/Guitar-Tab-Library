@@ -14,6 +14,7 @@ import type { InstrumentId } from '@/entities/types'
 import { chordNotes, chordSymbol, chordTypeById, type ChordTypeId } from '@/music/chords'
 import { romanChord, type Mode, type RomanId } from '@/music/keys'
 import type { MelodyNote } from '@/music/melody'
+import { METERS, type MeterId } from '@/music/rhythm'
 import { scaleById, scaleNotes, type ScaleId } from '@/music/scales'
 import { spell, spelledName } from '@/music/spelling'
 import { RELATIVE_MAJOR } from '@/songs/practice'
@@ -24,7 +25,7 @@ export type HandsOnStep =
   | { id: string; kind: 'progression'; title: string; tonic: number; mode: Mode; romans: RomanId[]; beatsEach: number }
   | { id: string; kind: 'play'; title: string; notes: MelodyNote[]; bpm: number; keyTonic: number; what: string }
   | { id: string; kind: 'sing'; title: string; notes: MelodyNote[]; bpm: number; keyTonic: number }
-  | { id: string; kind: 'rhythm'; title: string; onsets: number[]; beats: number; bpm: number }
+  | { id: string; kind: 'rhythm'; title: string; onsets: number[]; rests?: number[]; beats: number; meter?: MeterId; bpm: number }
 
 export type HandsOnStatus = 'passed' | 'failed' | 'skipped'
 
@@ -70,7 +71,7 @@ function candidates(block: LessonBlock, i: number): HandsOnStep[] {
       return melodyOk(notes) ? [{ id: `h-song-${i}`, kind: 'sing', title: `唱出「${block.title}」开头两小节`, notes, bpm: block.score.bpm, keyTonic: block.score.keyTonic }] : []
     }
     case 'rhythm':
-      return block.onsets.length >= 2 ? [{ id: `h-rhythm-${i}`, kind: 'rhythm', title: `打出这个节奏：${block.title}`, onsets: block.onsets, beats: block.beats ?? 4, bpm: block.bpm ?? 80 }] : []
+      return block.onsets.length >= 2 ? [{ id: `h-rhythm-${i}`, kind: 'rhythm', title: `打出这个节奏：${block.title}`, onsets: block.onsets, ...(block.rests ? { rests: block.rests } : {}), ...(block.meter ? { meter: block.meter } : {}), beats: block.meter ? METERS[block.meter].bar : (block.beats ?? 4), bpm: block.bpm ?? 80 }] : []
     default:
       return []
   }
@@ -227,10 +228,12 @@ export function stepQuestion(step: HandsOnStep, setup: StudentSetup, opts: { not
         skillIds: [],
         prompt: '看节奏谱，听完预备拍后用空格键（或拍打）打出来。',
         bpm: step.bpm,
-        countIn: 4,
+        countIn: step.beats,
         patternId: step.id,
         onsets: step.onsets,
+        ...(step.rests ? { rests: step.rests } : {}),
         beats: step.beats,
+        meter: step.meter ?? (step.beats === 3 ? '3/4' : step.beats === 2 ? '2/4' : '4/4'),
       }
       return q
     }

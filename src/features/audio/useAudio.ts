@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as engine from '@/audio/engine'
+import { METERS } from '@/music/rhythm'
 import type { DrillQuestion } from '@/drills/types'
 
 /**
@@ -120,11 +121,12 @@ export function eventsFor(q: DrillQuestion): engine.NoteEvent[] {
     case 'rhythm_choice': {
       const beat = 60 / q.bpm
       const events: engine.NoteEvent[] = []
-      // Four count-in ticks, then the rhythm on a higher pitch.
-      for (let i = 0; i < 4; i++) events.push({ midi: 72, duration: 0.05, at: i * beat, velocity: 0.5 })
+      // One bar of count-in ticks (strong beats louder), then the rhythm on a higher pitch.
+      const meter = METERS[q.meter]
+      meter.accents.forEach((a, i) => events.push({ midi: a === 2 ? 76 : 72, duration: 0.05, at: i * meter.click * beat, velocity: a ? 0.6 : 0.4 }))
       const answer = q.options.find((o) => o.id === q.answer)!
       answer.bars.forEach((bar, b) => {
-        for (const onset of bar) events.push({ midi: 84, duration: 0.1, at: (4 + b * q.beatsPerBar + onset) * beat, velocity: 1 })
+        for (const onset of bar) events.push({ midi: 84, duration: 0.1, at: ((b + 1) * q.beatsPerBar + onset) * beat, velocity: 1 })
       })
       return events
     }

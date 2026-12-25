@@ -24,11 +24,11 @@ beforeEach(() => {
 })
 
 describe('lesson content', () => {
-  it('stages 0–3 have 8, 10, 10 and 10 lessons with unique ids and sequential indices', () => {
-    expect(STAGES[0]!.lessons).toHaveLength(8)
-    expect(STAGES[1]!.lessons).toHaveLength(10)
-    expect(STAGES[2]!.lessons).toHaveLength(10)
-    expect(STAGES[3]!.lessons).toHaveLength(10)
+  it('stages 0–3 have 13, 13, 13 and 12 lessons with unique ids and sequential indices', () => {
+    expect(STAGES[0]!.lessons).toHaveLength(13)
+    expect(STAGES[1]!.lessons).toHaveLength(13)
+    expect(STAGES[2]!.lessons).toHaveLength(13)
+    expect(STAGES[3]!.lessons).toHaveLength(12)
     const ids = allLessons().map((l) => l.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const s of STAGES) s.lessons.forEach((l, i) => expect(l.index).toBe(i + 1))
