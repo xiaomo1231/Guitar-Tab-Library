@@ -13,6 +13,8 @@
  */
 import { getDb, type GrooveLabDB } from '@/infrastructure/db/database'
 
+import { applyStudyBackup, readStudyBackup, type StudyBackup } from './studyBackup'
+
 const MAGIC = 'GLFB'
 const FORMAT = 1
 const SKIP = new Set(['aiSettings', 'cryptoKeys', 'libraryFolders', 'librarySongs'])
@@ -28,6 +30,7 @@ interface Header {
   appVersion: string
   exportedAt: string
   tables: Record<string, unknown[]>
+  study?: StudyBackup
   parts: number[]
 }
 
@@ -106,6 +109,7 @@ export async function exportFullBackup(appVersion: string): Promise<Blob> {
     appVersion,
     exportedAt: new Date().toISOString(),
     tables,
+    study: readStudyBackup(true),
     parts: parts.map((p) => p.size),
   }
   const json = new TextEncoder().encode(JSON.stringify(header))
@@ -192,16 +196,25 @@ export async function restoreFullBackup(file: Blob): Promise<void> {
     decoded[name] = (await decode(rows, part)) as unknown[]
   }
   const names = [...known]
-  await db.transaction(
-    'rw',
-    names.map((n) => db.table(n)),
-    async () => {
-      for (const n of names) {
-        if((n==='practice'||n==='practiceAudio'||n==='vocalProjects')&&!decoded[n])continue
-        await db.table(n).clear()
-        const rows = decoded[n]
-        if (rows?.length) await db.table(n).bulkPut(rows)
-      }
-    },
-  )
+  let undo: (() => void) | undefined
+  try {
+    await db.transaction(
+      'rw',
+      names.map((n) => db.table(n)),
+      async () => {
+        for (const n of names) {
+          if (['practice', 'practiceAudio', 'vocalProjects', 'academy'].includes(n) && !decoded[n])
+            continue
+          await db.table(n).clear()
+          const rows = decoded[n]
+          if (rows?.length) await db.table(n).bulkPut(rows)
+        }
+        // Run last, before the transaction commits. Any storage failure aborts the DB restore.
+        undo = applyStudyBackup(header.study)
+      },
+    )
+  } catch (error) {
+    undo?.()
+    throw error
+  }
 }

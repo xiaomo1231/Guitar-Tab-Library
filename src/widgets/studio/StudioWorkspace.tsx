@@ -25,7 +25,7 @@ export interface StudioWorkspaceProps {
   editorKey: string
   tab?: WorkspaceTab
   onTabChange?: (t: WorkspaceTab) => void
-  onExported?: () => void
+  onExported?: (format:'mid'|'musicxml'|'wav') => void
   onCritique?: (r: CritiqueRecord) => void
 }
 
@@ -58,7 +58,7 @@ export function StudioWorkspace(p: StudioWorkspaceProps) {
       <TabsContent value="arrange" className="pt-5">
         {tab === 'arrange' &&
           (p.arrangeUnlocked ? (
-            <ArrangeEditor value={p.score} instrument={p.instrument} onChange={p.onChange} />
+            <ArrangeEditor key={p.editorKey} value={p.score} instrument={p.instrument} onChange={p.onChange} />
           ) : (
             <div className="rounded-3xl border border-dashed border-border p-10 text-center text-muted-foreground">
               <Lock className="mx-auto h-8 w-8" aria-hidden />

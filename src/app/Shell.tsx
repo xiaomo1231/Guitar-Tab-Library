@@ -12,6 +12,7 @@ import {
   Flame,
   FolderOpen,
   Guitar,
+  GraduationCap,
   ListMusic,
   Mic,
   PenLine,
@@ -38,6 +39,7 @@ import { VuBar } from '@/widgets/meter/VuBar'
 const MAIN = [
   { to: '/today', label: '今日练习', icon: CalendarDays },
   { to: '/course', label: '乐理课堂', icon: BookOpen },
+  { to: '/academy', label: '作曲与编曲', icon: GraduationCap },
   { to: '/music', label: '我的谱库', icon: FolderOpen },
   { to: '/bass', label:'贝斯工坊', icon:Guitar },
   { to: '/guitar', label: '吉他工坊', icon: Guitar },

@@ -1,3 +1,5 @@
+import { toast } from '@/features/toast/toastStore'
+import {useTransport} from './useTransport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Drum, Guitar, Mic2, Piano, Play, Plus, Square, Trash2, Wand2, Waves } from 'lucide-react'
 import * as engine from '@/audio/engine'
@@ -57,11 +59,16 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
   const [cursor, setCursor] = useState<number | null>(null)
   const playing = useRef<{ startAt: number; beatSeconds: number } | null>(null)
   const raf = useRef(0)
+  const request = useRef({id:0})
   const [draft, setDraft] = useState<Section>({ start: 0, bars: Math.min(4, score.bars), label: 'verse', energy: 2 })
 
-  useEffect(() => () => {
-    cancelAnimationFrame(raf.current)
-    engine.stopArrangement()
+  useEffect(() => {
+    const generation=request.current
+    return () => {
+      generation.id++
+      cancelAnimationFrame(raf.current)
+      engine.stopArrangement()
+    }
   }, [])
 
   const findings = useMemo(() => {
@@ -75,14 +82,30 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
     onChange(s)
   }
   const stop = () => {
+    request.current.id++
     cancelAnimationFrame(raf.current)
     engine.stopArrangement()
     playing.current = null
     setCursor(null)
   }
+  const takeTransport = useTransport(stop)
   const play = async () => {
     if (playing.current) return stop()
-    playing.current = await engine.playScore(score)
+    takeTransport()
+    const token=++request.current.id
+    try {
+      if (token !== request.current.id) return
+      const timing = await engine.playScore(score)
+      if (token !== request.current.id) return
+      playing.current = timing
+      setCursor(0)
+    } catch (error) {
+      if (token === request.current.id) {
+        stop()
+        toast({title:'无法播放，请检查音频输出设备', description:String(error),variant:'error'})
+      }
+      return
+    }
     const total = score.bars * score.beatsPerBar
     const tick = () => {
       const p = playing.current
@@ -96,6 +119,7 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
   }
 
   const track = tracks.find((t) => t.id === selected)
+  const rollNotes = useMemo(() => track ? (track.source === 'auto' ? materialize(score, track) : track).notes : [], [score, track])
   const lead = score.lead ?? { volume: 0.9, pan: 0, mute: false, solo: false, timbre: 'lead' }
 
   return (
@@ -110,7 +134,7 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
           <button
             key={st.id}
             type="button"
-            onClick={() => set(applyStyle(score, st))}
+            onClick={() => { if(!tracks.some(t=>t.source==='manual'&&t.notes.length)||confirm('套用模板会替换所有手写伴奏，并更新速度和段落能量。确定继续吗？')) set(applyStyle(score, st)) }}
             title={st.description}
             aria-label={`套用${st.name}风格：${st.description}`}
             className="focus-ring rounded-lg border border-border px-2.5 py-1 text-xs hover:border-amber/60"
@@ -250,7 +274,7 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
               ) : (
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-amber">手动 · {t.notes.length} 个音</span>
-                  <button type="button" onClick={() => set(updateTrack(score, t.id, { source: 'auto', notes: [] }))} className="focus-ring rounded-lg border border-border px-2 py-1 hover:border-cyan/40">
+                  <button type="button" onClick={() => {if(!t.notes.length||confirm('恢复自动编配将替换这条轨道的手写音符。继续吗？'))set(updateTrack(score, t.id, { source: 'auto', notes: [] }))}} className="focus-ring rounded-lg border border-border px-2 py-1 hover:border-cyan/40">
                     恢复自动
                   </button>
                 </div>
@@ -281,7 +305,7 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
           {track.kind === 'drums' ? (
             <DrumGrid
               score={score}
-              notes={(track.source === 'auto' ? materialize(score, track) : track).notes}
+              notes={rollNotes}
               cursorBeat={cursor}
               onToggle={(start, midi) => {
                 const base = track.source === 'auto' ? updateTrack(score, track.id, materialize(score, track)) : score
@@ -291,7 +315,7 @@ export function ArrangeEditor({ value, onChange, instrument, compact }: ArrangeE
           ) : (
             <TrackRoll
               score={score}
-              notes={(track.source === 'auto' ? materialize(score, track) : track).notes}
+              notes={rollNotes}
               low={ROLL_RANGE[track.kind][0]}
               high={ROLL_RANGE[track.kind][1]}
               cursorBeat={cursor}

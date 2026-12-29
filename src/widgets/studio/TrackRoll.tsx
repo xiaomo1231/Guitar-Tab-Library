@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { RollViewport } from './RollViewport'
+import { useMemo, useRef } from 'react'
 import { isBlackKey, midiToName, pitchClass } from '@/music/pitch'
 import { chordAt, slotPitchClasses, slotSymbol, type Score, type ScoreNote } from '@/music/score'
 import { cn } from '@/shared/lib/utils'
@@ -31,7 +32,10 @@ export function TrackRoll({
   onAudition: (midi: number) => void
 }) {
   const cells = score.bars * score.beatsPerBar * 2
-  const rows = useMemo(() => Array.from({ length: high - low + 1 }, (_, i) => high - i), [low, high])
+  const rows = useMemo(
+    () => Array.from({ length: high - low + 1 }, (_, i) => high - i),
+    [low, high],
+  )
   const tones = useMemo(
     () =>
       Array.from({ length: cells }, (_, c) => {
@@ -42,36 +46,98 @@ export function TrackRoll({
   )
   const width = KEY_W + cells * CELL_W
   const height = LANE_H + rows.length * ROW_H
+  // Keep the thousands of grid cells stable while the playback cursor moves.
+  const brush = useRef({ onToggle, onAudition })
+  brush.current = { onToggle, onAudition }
+  const grid = useMemo(
+    () =>
+      rows.map((m, r) => (
+        <g key={m}>
+          <rect
+            x={0}
+            y={r * ROW_H}
+            width={KEY_W}
+            height={ROW_H}
+            className={cn(
+              'cursor-pointer',
+              isBlackKey(m) ? 'fill-[hsl(var(--muted))]' : 'fill-[hsl(var(--card))]',
+            )}
+            onPointerDown={() => brush.current.onAudition(m)}
+          />
+          <text
+            x={KEY_W - 6}
+            y={r * ROW_H + 10}
+            textAnchor="end"
+            className="pointer-events-none fill-[hsl(var(--muted-foreground))] font-mono text-[8px]"
+          >
+            {midiToName(m, { octave: true })}
+          </text>
+          {Array.from({ length: cells }, (_, c) => (
+            <rect
+              key={c}
+              x={KEY_W + c * CELL_W}
+              y={r * ROW_H}
+              width={CELL_W}
+              height={ROW_H}
+              className={cn(
+                'cursor-pointer hover:fill-[hsl(var(--cyan)/0.25)]',
+                tones[c]?.has(pitchClass(m)) ? 'fill-[hsl(var(--cyan)/0.1)]' : 'fill-transparent',
+              )}
+              onPointerDown={() => brush.current.onToggle(c / 2, m)}
+            />
+          ))}
+        </g>
+      )),
+    [rows, cells, tones],
+  )
   return (
-    <div className="max-h-[360px] overflow-auto rounded-2xl border border-border/70 bg-background/60">
-      <svg width={width} height={height} className="block select-none" role="grid" aria-label="轨道音符">
+    <RollViewport
+      bars={score.bars}
+      barWidth={score.beatsPerBar * 2 * CELL_W}
+      keyWidth={KEY_W}
+      rowHeight={ROW_H}
+      lane={LANE_H}
+      labels={rows.map((m) => ({
+        name: midiToName(m, { octave: true }),
+        dark: isBlackKey(m),
+      }))}
+      onKey={(i) => onAudition(high - i)}
+      className="max-h-[360px]"
+    >
+      <svg
+        width={width}
+        height={height}
+        className="block select-none"
+        role="grid"
+        aria-label="轨道音符"
+      >
         {score.chords.map((c) => (
-          <text key={c.start} x={KEY_W + c.start * 2 * CELL_W + 6} y={16} className="fill-[hsl(var(--cyan))] font-display text-[11px] font-semibold">
+          <text
+            key={c.start}
+            x={KEY_W + c.start * 2 * CELL_W + 6}
+            y={16}
+            className="fill-[hsl(var(--cyan))] font-display text-[11px] font-semibold"
+          >
             {slotSymbol(score, c)}
           </text>
         ))}
         <g transform={`translate(0 ${LANE_H})`}>
-          {rows.map((m, r) => (
-            <g key={m}>
-              <rect x={0} y={r * ROW_H} width={KEY_W} height={ROW_H} className={cn('cursor-pointer', isBlackKey(m) ? 'fill-[hsl(var(--muted))]' : 'fill-[hsl(var(--card))]')} onPointerDown={() => onAudition(m)} />
-              <text x={KEY_W - 6} y={r * ROW_H + 10} textAnchor="end" className="pointer-events-none fill-[hsl(var(--muted-foreground))] font-mono text-[8px]">
-                {midiToName(m, { octave: true })}
-              </text>
-              {Array.from({ length: cells }, (_, c) => (
-                <rect
-                  key={c}
-                  x={KEY_W + c * CELL_W}
-                  y={r * ROW_H}
-                  width={CELL_W}
-                  height={ROW_H}
-                  className={cn('cursor-pointer hover:fill-[hsl(var(--cyan)/0.25)]', tones[c]?.has(pitchClass(m)) ? 'fill-[hsl(var(--cyan)/0.1)]' : 'fill-transparent')}
-                  onPointerDown={() => onToggle(c / 2, m)}
-                />
-              ))}
-            </g>
-          ))}
+          {grid}
           {Array.from({ length: cells + 1 }, (_, c) => (
-            <line key={`v${c}`} x1={KEY_W + c * CELL_W} x2={KEY_W + c * CELL_W} y1={0} y2={rows.length * ROW_H} className={c % 8 === 0 ? 'stroke-[hsl(var(--foreground)/0.35)]' : c % 2 === 0 ? 'stroke-[hsl(var(--border))]' : 'stroke-[hsl(var(--border)/0.3)]'} />
+            <line
+              key={`v${c}`}
+              x1={KEY_W + c * CELL_W}
+              x2={KEY_W + c * CELL_W}
+              y1={0}
+              y2={rows.length * ROW_H}
+              className={
+                c % 8 === 0
+                  ? 'stroke-[hsl(var(--foreground)/0.35)]'
+                  : c % 2 === 0
+                    ? 'stroke-[hsl(var(--border))]'
+                    : 'stroke-[hsl(var(--border)/0.3)]'
+              }
+            />
           ))}
           {notes.map((n, i) => {
             const r = high - n.midi
@@ -90,9 +156,18 @@ export function TrackRoll({
             )
           })}
         </g>
-        {cursorBeat !== null && <line x1={KEY_W + cursorBeat * 2 * CELL_W} x2={KEY_W + cursorBeat * 2 * CELL_W} y1={0} y2={height} className="pointer-events-none stroke-[hsl(var(--cyan))]" strokeWidth={2} />}
+        {cursorBeat !== null && (
+          <line
+            x1={KEY_W + cursorBeat * 2 * CELL_W}
+            x2={KEY_W + cursorBeat * 2 * CELL_W}
+            y1={0}
+            y2={height}
+            className="pointer-events-none stroke-[hsl(var(--cyan))]"
+            strokeWidth={2}
+          />
+        )}
       </svg>
-    </div>
+    </RollViewport>
   )
 }
 
@@ -105,42 +180,103 @@ const DRUM_ROWS: Array<{ midi: number; label: string }> = [
 ]
 
 /** Drum step grid: sixteenth notes per bar, one row per drum. */
-export function DrumGrid({ score, notes, cursorBeat, onToggle }: { score: Score; notes: readonly ScoreNote[]; cursorBeat: number | null; onToggle: (start: number, midi: number) => void }) {
+export function DrumGrid({
+  score,
+  notes,
+  cursorBeat,
+  onToggle,
+}: {
+  score: Score
+  notes: readonly ScoreNote[]
+  cursorBeat: number | null
+  onToggle: (start: number, midi: number) => void
+}) {
   const steps = score.bars * score.beatsPerBar * 4
-  const on = useMemo(() => new Set(notes.map((n) => `${Math.round(n.start * 4)}:${n.midi}`)), [notes])
+  const on = useMemo(
+    () => new Set(notes.map((n) => `${Math.round(n.start * 4)}:${n.midi}`)),
+    [notes],
+  )
   const W = 14
   const H = 22
   const width = KEY_W + steps * W
+  // Keep the thousands of grid cells stable while the playback cursor moves.
+  const brush = useRef({ onToggle })
+  brush.current = { onToggle }
+  const grid = useMemo(
+    () =>
+      DRUM_ROWS.map((row, r) => (
+        <g key={row.midi}>
+          <text
+            x={KEY_W - 8}
+            y={r * H + 15}
+            textAnchor="end"
+            className="fill-[hsl(var(--muted-foreground))] text-[11px]"
+          >
+            {row.label}
+          </text>
+          {Array.from({ length: steps }, (_, st) => {
+            const active = on.has(`${st}:${row.midi}`)
+            return (
+              <rect
+                key={st}
+                x={KEY_W + st * W + 1}
+                y={r * H + 3}
+                width={W - 2}
+                height={H - 4}
+                rx={3}
+                className={cn(
+                  'cursor-pointer',
+                  active
+                    ? 'fill-[hsl(var(--amber))]'
+                    : st % 4 === 0
+                      ? 'fill-[hsl(var(--foreground)/0.12)] hover:fill-[hsl(var(--cyan)/0.35)]'
+                      : 'fill-[hsl(var(--foreground)/0.05)] hover:fill-[hsl(var(--cyan)/0.35)]',
+                )}
+                onPointerDown={() => brush.current.onToggle(st / 4, row.midi)}
+              />
+            )
+          })}
+        </g>
+      )),
+    [steps, on],
+  )
   return (
-    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-background/60">
-      <svg width={width} height={DRUM_ROWS.length * H + 4} className="block select-none" role="grid" aria-label="鼓谱">
-        {DRUM_ROWS.map((row, r) => (
-          <g key={row.midi}>
-            <text x={KEY_W - 8} y={r * H + 15} textAnchor="end" className="fill-[hsl(var(--muted-foreground))] text-[11px]">
-              {row.label}
-            </text>
-            {Array.from({ length: steps }, (_, st) => {
-              const active = on.has(`${st}:${row.midi}`)
-              return (
-                <rect
-                  key={st}
-                  x={KEY_W + st * W + 1}
-                  y={r * H + 3}
-                  width={W - 2}
-                  height={H - 4}
-                  rx={3}
-                  className={cn('cursor-pointer', active ? 'fill-[hsl(var(--amber))]' : st % 4 === 0 ? 'fill-[hsl(var(--foreground)/0.12)] hover:fill-[hsl(var(--cyan)/0.35)]' : 'fill-[hsl(var(--foreground)/0.05)] hover:fill-[hsl(var(--cyan)/0.35)]')}
-                  onPointerDown={() => onToggle(st / 4, row.midi)}
-                />
-              )
-            })}
-          </g>
-        ))}
+    <RollViewport
+      bars={score.bars}
+      barWidth={score.beatsPerBar * 4 * W}
+      keyWidth={KEY_W}
+      rowHeight={H}
+      labels={DRUM_ROWS.map((row) => ({ name: row.label }))}
+    >
+      <svg
+        width={width}
+        height={DRUM_ROWS.length * H + 4}
+        className="block select-none"
+        role="grid"
+        aria-label="鼓谱"
+      >
+        {grid}
         {Array.from({ length: score.bars + 1 }, (_, b) => (
-          <line key={b} x1={KEY_W + b * 16 * W} x2={KEY_W + b * 16 * W} y1={0} y2={DRUM_ROWS.length * H + 4} className="stroke-[hsl(var(--foreground)/0.4)]" />
+          <line
+            key={b}
+            x1={KEY_W + b * 16 * W}
+            x2={KEY_W + b * 16 * W}
+            y1={0}
+            y2={DRUM_ROWS.length * H + 4}
+            className="stroke-[hsl(var(--foreground)/0.4)]"
+          />
         ))}
-        {cursorBeat !== null && <line x1={KEY_W + cursorBeat * 4 * W} x2={KEY_W + cursorBeat * 4 * W} y1={0} y2={DRUM_ROWS.length * H} className="pointer-events-none stroke-[hsl(var(--cyan))]" strokeWidth={2} />}
+        {cursorBeat !== null && (
+          <line
+            x1={KEY_W + cursorBeat * 4 * W}
+            x2={KEY_W + cursorBeat * 4 * W}
+            y1={0}
+            y2={DRUM_ROWS.length * H}
+            className="pointer-events-none stroke-[hsl(var(--cyan))]"
+            strokeWidth={2}
+          />
+        )}
       </svg>
-    </div>
+    </RollViewport>
   )
 }

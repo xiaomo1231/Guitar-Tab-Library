@@ -1,3 +1,5 @@
+import { toast } from '@/features/toast/toastStore'
+import {useTransport} from './useTransport'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Lock, Play, Square } from 'lucide-react'
 import * as engine from '@/audio/engine'
@@ -71,31 +73,52 @@ export function StudioEditor({ value: score, onChange, features, lockedHints, co
   const [lyricText, setLyricText] = useState(() => score.melody.map((n) => n.lyric ?? '').join(''))
   const playing = useRef<{ startAt: number; beatSeconds: number; endAt: number } | null>(null)
   const raf = useRef(0)
+  const request = useRef({id:0})
 
   const analysis = useMemo(() => analyzeScore(score), [score])
   const warn = useMemo(() => new Set(Object.keys(analysisMarks(analysis)).map(Number)), [analysis])
 
-  useEffect(() => () => {
-    cancelAnimationFrame(raf.current)
-    engine.stopArrangement()
+  useEffect(() => {
+    const generation=request.current
+    return () => {
+      generation.id++
+      cancelAnimationFrame(raf.current)
+      engine.stopArrangement()
+    }
   }, [])
 
   const stop = () => {
+    request.current.id++
     cancelAnimationFrame(raf.current)
     engine.stopArrangement()
     playing.current = null
     setCursor(null)
   }
 
+  const takeTransport = useTransport(stop)
   const play = async () => {
     if (playing.current) {
       stop()
       return
     }
-    await engine.ensureAudio()
-    // Without the harmony track unlocked only the melody plays.
-    const toPlay = features.chords ? score : { ...score, tracks: ensureTracks(score).map((t) => ({ ...t, mute: true, solo: false })) }
-    playing.current = await engine.playScore(toPlay)
+    takeTransport()
+    const token=++request.current.id
+    try {
+      await engine.ensureAudio()
+      // Without the harmony track unlocked only the melody plays.
+      const toPlay = features.chords ? score : { ...score, tracks: ensureTracks(score).map((t) => ({ ...t, mute: true, solo: false })) }
+      if (token !== request.current.id) return
+      const timing = await engine.playScore(toPlay)
+      if (token !== request.current.id) return
+      playing.current = timing
+      setCursor(0)
+    } catch (error) {
+      if (token === request.current.id) {
+        stop()
+        toast({title:'无法播放，请检查音频输出设备', description:String(error),variant:'error'})
+      }
+      return
+    }
     const total = score.bars * score.beatsPerBar
     const tick = () => {
       const p = playing.current

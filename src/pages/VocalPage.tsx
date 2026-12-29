@@ -1,3 +1,4 @@
+import { VocalWorkshop } from '@/widgets/mix/VocalWorkshop'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useBlocker } from 'react-router-dom'
 import { Mic, Music2, Upload } from 'lucide-react'
@@ -255,6 +256,8 @@ export function VocalPage() {
           <Link to="/portfolio">作品集 →</Link>
         </div>
       </header>
+
+      <VocalWorkshop desk />
       <section className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <select

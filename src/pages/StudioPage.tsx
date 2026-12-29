@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilePlus2, FileUp, Save } from 'lucide-react'
 import { useRef } from 'react'
 import { SongService, ImportError } from '@/services/songService'
@@ -109,6 +109,7 @@ export function StudioPage() {
           <div className="font-mono text-xs uppercase tracking-[0.25em] text-muted-foreground">Studio</div>
           <h1 className="mt-2 text-4xl font-semibold">作曲工作台</h1>
           <p className="mt-2 text-muted-foreground">写旋律、配和弦、加歌词，再编成多轨作品，请规则引擎和 AI 点评，最后导出。</p>
+          <Link className="text-sm text-cyan" to="/academy" onClick={e=>{if(dirty&&!confirm('当前作品还未保存，离开会丢失未保存修改。仍要打开独立的教程草稿吗？'))e.preventDefault()}}>打开作曲与编曲跟练课 · 可直接练习全部声部 →</Link>
         </div>
         <div className="flex items-center gap-2">
           <Input value={title} onChange={(e) => { setTitle(e.target.value.slice(0, 40)); setDirty(true) }} className="w-48" aria-label="作品名" />

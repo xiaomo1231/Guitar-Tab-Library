@@ -1,4 +1,5 @@
 import { clearAllData, getDb, type GrooveLabDB } from '@/infrastructure/db/database'
+import { resetWithStudyProgress } from './studyBackup'
 
 export const EXPORT_VERSION = 2
 
@@ -98,5 +99,5 @@ export async function importAllData(json: string): Promise<Partial<Record<TableN
 }
 
 export async function resetAllData(): Promise<void> {
-  await clearAllData()
+  await resetWithStudyProgress(clearAllData)
 }

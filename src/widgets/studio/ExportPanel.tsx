@@ -10,7 +10,7 @@ import { toast } from '@/features/toast/toastStore'
 import { Button } from '@/shared/ui/Button'
 
 /** Export the current song as MIDI, MusicXML or WAV. Everything is generated in the browser. */
-export function ExportPanel({ score, title, onExported }: { score: Score; title: string; onExported?: () => void }) {
+export function ExportPanel({ score, title, onExported }: { score: Score; title: string; onExported?: (format:'mid'|'musicxml'|'wav') => void }) {
   const [rendering, setRendering] = useState(false)
   const name = safeFileName(title)
   const seconds = Math.round((score.bars * score.beatsPerBar * 60) / score.bpm)
@@ -21,7 +21,7 @@ export function ExportPanel({ score, title, onExported }: { score: Score; title:
     try {
       const bytes = await renderWav(score)
       downloadFile(`${name}.wav`, bytes, 'audio/wav')
-      onExported?.()
+      onExported?.('wav')
     } catch (e) {
       toast({ title: 'WAV 渲染失败', description: e instanceof Error ? e.message : '请稍后再试，或先导出 MIDI。', variant: 'error' })
     } finally {
@@ -37,7 +37,7 @@ export function ExportPanel({ score, title, onExported }: { score: Score; title:
       body: `每一轨单独一条（共 ${tracks.length + (score.melody.length ? 1 : 0)} 轨），带速度、调号和歌词。可以拖进任何编曲软件（库乐队、Logic、FL Studio、Cubase）继续做。`,
       action: () => {
         downloadFile(`${name}.mid`, writeMidi(score, title), 'audio/midi')
-        onExported?.()
+        onExported?.('mid')
       },
       busy: false,
     },
@@ -48,7 +48,7 @@ export function ExportPanel({ score, title, onExported }: { score: Score; title:
       body: '主旋律 + 和弦名 + 歌词的旋律谱（lead sheet），以及贝斯声部。可以用 MuseScore、Sibelius、Finale 打开、排版、打印。',
       action: () => {
         downloadFile(`${name}.musicxml`, writeMusicXml(score, title), 'application/vnd.recordare.musicxml+xml')
-        onExported?.()
+        onExported?.('musicxml')
       },
       busy: false,
     },

@@ -1,3 +1,5 @@
+import { Input } from '@/shared/ui/Input'
+import { VocalWorkshop } from '@/widgets/mix/VocalWorkshop'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, CircleDot, Ear, Loader2, Mic, Square, Trash2, Wand2 } from 'lucide-react'
@@ -28,7 +30,20 @@ export function MixingPage() {
   const read = MIX_LESSONS.filter((l) => progress[l.id]?.readAt).length
   const tasks = MIX_LESSONS.filter((l) => l.task)
   const passed = tasks.filter((l) => progress[l.id]?.taskPassedAt).length
-  const nextLesson = MIX_LESSONS.find((l) => !progress[l.id]?.readAt) ?? MIX_LESSONS[0]!
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState('all')
+  const nextLesson = MIX_LESSONS.find((l) => !progress[l.id]?.readAt)
+    ?? tasks.find((l) => !progress[l.id]?.taskPassedAt)
+  const groups = MIX_UNITS.map((unit, index) => ({
+    unit, index,
+    lessons: lessonsOf(unit.id).filter((l) => {
+      if (scope === 'unread' && progress[l.id]?.readAt) return false
+      if (scope === 'tasks' && (!l.task || progress[l.id]?.taskPassedAt)) return false
+      return [unit.title, l.title, ...l.keyPoints, ...l.body]
+        .some((s) => s.toLowerCase().includes(query.trim().toLowerCase()))
+    }),
+  })).filter((g) => g.lessons.length)
+  const visible = groups.reduce((count, g) => count + g.lessons.length, 0)
 
   return (
     <div className="space-y-6">
@@ -36,7 +51,7 @@ export function MixingPage() {
         <div>
           <h1 className="text-4xl font-semibold">后期课堂</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            从电平、EQ、压缩到混响、母带：每课先讲清楚原理，再用耳朵对比，最后自己动手调一次。学到的东西直接用在跟唱的「后期」里。
+            从电平到母带，先听开关效果的差别，再亲手调整参数。准备好自己的录音后，在「人声修音」里完成一次混音。
           </p>
         </div>
         <div className="text-right text-sm">
@@ -44,10 +59,16 @@ export function MixingPage() {
             已读 <span className="num font-semibold">{read}</span> / {MIX_LESSONS.length} 课 · 动手完成 <span className="num font-semibold">{passed}</span> / {tasks.length}
           </div>
           <Button size="sm" className="mt-2" asChild>
-            <Link to={`/mixing/${nextLesson.id}`}>继续：{nextLesson.title}</Link>
+            {nextLesson ? (
+              <Link to={`/mixing/${nextLesson.id}`}>
+                {progress[nextLesson.id]?.readAt ? '补练' : '继续'} · {nextLesson.title}
+              </Link>
+            ) : <Link to="/vocal#vocal-workshop">去完成一次人声制作</Link>}
           </Button>
         </div>
       </header>
+
+      <VocalWorkshop />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <VoiceCard />
@@ -60,7 +81,35 @@ export function MixingPage() {
         </Link>
       </div>
 
-      {MIX_UNITS.map((u, ui) => (
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          type="search"
+          className="min-w-48 flex-1"
+          aria-label="搜索后期课程"
+          placeholder="搜索课程或问题，例如齿音、底噪、压缩"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select
+          className="focus-ring rounded-lg border border-border bg-background px-3 py-2 text-sm"
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+          aria-label="后期课程进度"
+        >
+          <option value="all">全部课程</option>
+          <option value="unread">尚未阅读</option>
+          <option value="tasks">未完成的动手任务</option>
+        </select>
+        <span role="status" className="text-sm text-muted-foreground">
+          {visible ? `共 ${visible} 课` : '没有符合条件的课程'}
+        </span>
+        {(query || scope !== 'all') && (
+          <Button variant="ghost" size="sm" onClick={() => { setQuery(''); setScope('all') }}>
+            清除筛选
+          </Button>
+        )}
+      </div>
+      {groups.map(({ unit: u, index: ui, lessons }) => (
         <section key={u.id} className="rounded-3xl border border-border/80 bg-card p-5">
           <h2 className="text-lg font-semibold">
             <span className="num mr-2 text-amber">{String(ui + 1).padStart(2, '0')}</span>
@@ -68,7 +117,7 @@ export function MixingPage() {
           </h2>
           <p className="mb-3 text-sm text-muted-foreground">{u.summary}</p>
           <ul className="grid gap-1 sm:grid-cols-2">
-            {lessonsOf(u.id).map((l) => {
+            {lessons.map((l) => {
               const p = progress[l.id]
               return (
                 <li key={l.id}>

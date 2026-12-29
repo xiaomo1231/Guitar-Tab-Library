@@ -1,4 +1,7 @@
-import { Link } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { readBook } from '@/course/recallStorage'
+import { isDue, matches } from '@/course/recall'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, Clock, GraduationCap, Lock, Sparkles } from 'lucide-react'
 import { CourseService, type StageStatus } from '@/services/courseService'
 import { useProfileStore } from '@/features/profile/profileStore'
@@ -10,57 +13,243 @@ import { cn } from '@/shared/lib/utils'
 export function CoursePage() {
   const profile = useProfileStore((s) => s.profile)!
   const refresh = useProfileStore((s) => s.refresh)
-  const { data } = useAsync(async () => {
+  const [params, update] = useSearchParams()
+  const query = params.get('q') ?? ''
+  const filter = params.get('filter') ?? 'all'
+  const [book] = useState(readBook)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000)
+    return () => clearInterval(timer)
+  }, [])
+  const { data, error, reload } = useAsync(async () => {
     if ((await CourseService.evaluateUnlock()) !== null) await refresh()
-    const [status, progress] = await Promise.all([CourseService.status(), CourseService.progressAll()])
-    return { status, done: new Set(progress.filter((p) => p.completedAt).map((p) => p.lessonId)) }
+    const [status, progress] = await Promise.all([
+      CourseService.status(),
+      CourseService.progressAll(),
+    ])
+    return {
+      status,
+      progress: new Map(progress.map((p) => [p.lessonId, p])),
+      done: new Set(progress.filter((p) => p.completedAt).map((p) => p.lessonId)),
+    }
   }, [profile.unlockedStage])
 
-  const next = data?.status
-    .filter((s) => s.unlocked)
-    .flatMap((s) => s.info.lessons)
-    .find((l) => !data.done.has(l.id))
+  const courses = data?.status.flatMap((s) => s.info.lessons) ?? []
+  const open = courses.filter((l) => l.stage <= profile.unlockedStage)
+  const todo = open.filter((l) => !data?.done.has(l.id))
+  const recent = (id: string) =>
+    Math.max(book[id]?.seen ?? 0, data?.progress.get(id)?.updatedAt ?? 0)
+  const next = todo.sort((a, b) => recent(b.id) - recent(a.id))[0]
+  const due = open.filter((l) => isDue(book[l.id], data?.progress.get(l.id)?.completedAt, now))
+  const selected =
+    filter === 'due'
+      ? due
+      : filter === 'todo'
+        ? todo
+        : filter === 'saved'
+          ? open.filter((l) => book[l.id]?.saved)
+          : filter === 'done'
+            ? open.filter((l) => data?.done.has(l.id))
+            : courses
+  const hits = selected.filter((l) => matches(l, query))
+  const searching = filter !== 'all' || !!query.trim()
+  function change(q: string, which: string) {
+    update(
+      { ...(q ? { q } : {}), ...(which !== 'all' ? { filter: which } : {}) },
+      { replace: true },
+    )
+  }
 
   return (
-    <div className="space-y-12">
-      <header className="flex items-end justify-between gap-6">
+    <div className="space-y-7">
+      <header className="flex flex-wrap items-end justify-between gap-6">
         <div>
-          <div className="font-mono text-xs uppercase tracking-[0.25em] text-muted-foreground">Setlist</div>
+          <div className="font-mono text-xs uppercase tracking-[0.25em] text-muted-foreground">
+            系统课程
+          </div>
           <h1 className="mt-2 text-4xl font-semibold">乐理课堂</h1>
-<Link className="mt-3 inline-block text-cyan" to="/today?task=theory">今日乐理小测与指板实操 →</Link>
+          <div className="mt-3 flex flex-wrap gap-4 text-sm text-cyan">
+            <Link to="/today?task=theory">今日乐理小测与指板实操 →</Link>
+            <Link to="/academy">作曲与编曲教程 →</Link>
+          </div>
           <p className="mt-3 max-w-2xl text-muted-foreground">
             每课先听、再练、最后写一段微创作。训练营里达到下面的标准，并学完当前阶段的课，就能进入下一阶段。
           </p>
         </div>
         {next && (
           <Link to={`/course/${next.id}`} className={buttonVariants({ size: 'lg' })}>
-            继续：{next.stage}.{next.index} {next.title} <ArrowRight />
+            {recent(next.id) ? '继续学习' : '开始学习'} · {next.stage}.{next.index} <ArrowRight />
           </Link>
         )}
       </header>
 
-      <div className="space-y-8">
-        {data?.status.map((s) => <StageCard key={s.info.stage} status={s} done={data.done} current={s.info.stage === profile.unlockedStage} />)}
-        {data && <GraduationCard stage5Done={data.status.find((s) => s.info.stage === 5)?.lessonsDone ?? 0} stage5Total={data.status.find((s) => s.info.stage === 5)?.info.lessons.length ?? 12} graduated={Boolean(profile.graduatedAt)} />}
-      </div>
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <button type="button" onClick={reload} className="text-cyan">
+            重新加载
+          </button>
+        </p>
+      )}
+      {data && (
+        <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              aria-label="搜索课程"
+              placeholder="搜课程或知识点，如贝斯、切分、转调"
+              className="focus-ring min-w-64 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              value={query}
+              onChange={(e) => change(e.target.value, filter)}
+            />
+            <span className="num text-sm text-muted-foreground">
+              已完成 {courses.filter((l) => data.done.has(l.id)).length} / {courses.length} 课
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ['all', '全部课程'],
+              ['todo', '可学未完成'],
+              ['due', '待复习 ' + due.length],
+              ['saved', '我的收藏'],
+              ['done', '已完成'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                aria-pressed={filter === id}
+                type="button"
+                className={cn(
+                  'focus-ring rounded-full px-3 py-1.5 text-sm',
+                  filter === id ? 'bg-amber/15 text-amber' : 'text-muted-foreground hover:bg-muted',
+                )}
+                onClick={() => change(query, id!)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {filter === 'due' && (
+            <p className="text-sm text-muted-foreground">
+              完成课程一天后开始复习。课后回想中，选「再想一次」十分钟后重看，选「能解释了」依次间隔
+              1、3、7、14、30 天。自评和收藏保存在这台设备上。
+            </p>
+          )}
+          {searching && (
+            <>
+              <div className="flex justify-between gap-3 text-sm">
+                <span role="status">
+                  {hits.length
+                    ? '找到 ' + hits.length + ' 课'
+                    : filter === 'due' && !query
+                      ? '目前没有到期的复习'
+                      : '没有匹配的课程'}
+                </span>
+                <button className="text-cyan" onClick={() => change('', 'all')}>
+                  返回完整课表
+                </button>
+              </div>
+              <ol className="divide-y divide-border">
+                {hits.map((l) => {
+                  const locked = l.stage > profile.unlockedStage
+                  const body = (
+                    <>
+                      <span className="num w-10 shrink-0 text-sm text-muted-foreground">
+                        {l.stage}.{l.index}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <strong className="font-medium">{l.title}</strong>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {l.summary}
+                        </span>
+                      </span>
+                      <span
+                        className={locked ? 'text-xs text-muted-foreground' : 'text-xs text-cyan'}
+                      >
+                        {locked
+                          ? '阶段 ' + l.stage + ' 待解锁'
+                          : filter === 'due'
+                            ? '开始回想 →'
+                            : data.done.has(l.id)
+                              ? '重温 →'
+                              : recent(l.id)
+                                ? '继续 →'
+                                : l.minutes + ' 分钟'}
+                      </span>
+                    </>
+                  )
+                  return (
+                    <li key={l.id}>
+                      {locked ? (
+                        <div className="flex items-center gap-3 py-3">{body}</div>
+                      ) : (
+                        <Link
+                          to={'/course/' + l.id + (filter === 'due' ? '#recall' : '')}
+                          className="focus-ring flex items-center gap-3 py-3 hover:text-cyan"
+                        >
+                          {body}
+                        </Link>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            </>
+          )}
+        </section>
+      )}
+      {!searching && (
+        <div className="space-y-8">
+          {data?.status.map((s) => (
+            <StageCard
+              key={s.info.stage}
+              status={s}
+              done={data.done}
+              current={s.info.stage === profile.unlockedStage}
+            />
+          ))}
+          {data && (
+            <GraduationCard
+              stage5Done={data.status.find((s) => s.info.stage === 5)?.lessonsDone ?? 0}
+              stage5Total={data.status.find((s) => s.info.stage === 5)?.info.lessons.length ?? 12}
+              graduated={Boolean(profile.graduatedAt)}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
-function StageCard({ status: s, done, current }: { status: StageStatus; done: Set<string>; current: boolean }) {
+function StageCard({
+  status: s,
+  done,
+  current,
+}: {
+  status: StageStatus
+  done: Set<string>
+  current: boolean
+}) {
   const total = s.info.lessons.length
   const released = total > 0
   return (
     <section
       className={cn(
         'rounded-3xl border p-7',
-        s.unlocked ? 'border-border/80 bg-card shadow-soft surface-gradient' : 'border-dashed border-border/80 bg-transparent',
+        s.unlocked
+          ? 'surface-gradient border-border/80 bg-card shadow-soft'
+          : 'border-dashed border-border/80 bg-transparent',
         current && 'border-amber/50',
       )}
     >
       <div className="flex items-start justify-between gap-6">
         <div className="flex items-start gap-5">
-          <span className={cn('num text-5xl font-semibold leading-none', s.unlocked ? 'text-amber' : 'text-muted-foreground/50')}>
+          <span
+            className={cn(
+              'num text-5xl font-semibold leading-none',
+              s.unlocked ? 'text-amber' : 'text-muted-foreground/50',
+            )}
+          >
             {String(s.info.stage).padStart(2, '0')}
           </span>
           <div>
@@ -79,7 +268,11 @@ function StageCard({ status: s, done, current }: { status: StageStatus; done: Se
                 {s.lessonsDone}/{total}
               </span>{' '}
               <span className="text-muted-foreground">课完成</span>
-              <VuBar value={total ? s.lessonsDone / total : 0} segments={total || 1} className="mt-2 w-40" />
+              <VuBar
+                value={total ? s.lessonsDone / total : 0}
+                segments={total || 1}
+                className="mt-2 w-40"
+              />
             </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -91,15 +284,26 @@ function StageCard({ status: s, done, current }: { status: StageStatus; done: Se
 
       {s.requirements.length > 0 && !s.unlocked && (
         <div className="mt-6 rounded-2xl border border-border/70 bg-background/50 p-4">
-          <div className="mb-2 text-xs text-muted-foreground">进入本阶段需要（并学完上一阶段全部课程）：</div>
+          <div className="mb-2 text-xs text-muted-foreground">
+            进入本阶段需要（并学完上一阶段全部课程）：
+          </div>
           <ul className="grid grid-cols-3 gap-2">
             {s.requirements.map((r) => (
               <li key={r.label}>
                 <Link
                   to={`/camp/${r.module}`}
-                  className={cn('focus-ring flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors', r.met ? 'border-success/40 text-success' : 'border-border/70 hover:border-cyan/50')}
+                  className={cn(
+                    'focus-ring flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors',
+                    r.met
+                      ? 'border-success/40 text-success'
+                      : 'border-border/70 hover:border-cyan/50',
+                  )}
                 >
-                  {r.met ? <Check className="h-4 w-4" /> : <span className="h-2 w-2 rounded-full bg-amber" />}
+                  {r.met ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-amber" />
+                  )}
                   {r.label}
                 </Link>
               </li>
@@ -118,7 +322,9 @@ function StageCard({ status: s, done, current }: { status: StageStatus; done: Se
                   to={`/course/${l.id}`}
                   className={cn(
                     'focus-ring group flex items-center gap-4 rounded-2xl border px-4 py-3.5 transition-all hover:-translate-y-0.5',
-                    isDone ? 'border-success/30 bg-success/5' : 'border-border/70 bg-background/50 hover:border-cyan/50 hover:shadow-glow',
+                    isDone
+                      ? 'border-success/30 bg-success/5'
+                      : 'border-border/70 bg-background/50 hover:border-cyan/50 hover:shadow-glow',
                   )}
                 >
                   <span className="num w-10 text-sm text-muted-foreground">
@@ -128,7 +334,11 @@ function StageCard({ status: s, done, current }: { status: StageStatus; done: Se
                     <div className="truncate font-medium">{l.title}</div>
                     <div className="truncate text-xs text-muted-foreground">{l.summary}</div>
                   </div>
-                  {isDone ? <Check className="h-5 w-5 text-success" /> : <span className="text-xs text-muted-foreground">{l.minutes} 分钟</span>}
+                  {isDone ? (
+                    <Check className="h-5 w-5 text-success" />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{l.minutes} 分钟</span>
+                  )}
                 </Link>
               </li>
             )
@@ -145,10 +355,25 @@ function StageCard({ status: s, done, current }: { status: StageStatus; done: Se
   )
 }
 
-function GraduationCard({ stage5Done, stage5Total, graduated }: { stage5Done: number; stage5Total: number; graduated: boolean }) {
+function GraduationCard({
+  stage5Done,
+  stage5Total,
+  graduated,
+}: {
+  stage5Done: number
+  stage5Total: number
+  graduated: boolean
+}) {
   const open = stage5Done >= stage5Total
   return (
-    <section className={cn('flex items-center justify-between gap-6 rounded-3xl border p-7', open ? 'studio-noise border-amber/50 bg-card shadow-lift' : 'border-dashed border-border bg-card/60')}>
+    <section
+      className={cn(
+        'flex items-center justify-between gap-6 rounded-3xl border p-7',
+        open
+          ? 'studio-noise border-amber/50 bg-card shadow-lift'
+          : 'border-dashed border-border bg-card/60',
+      )}
+    >
       <div className="flex items-center gap-5">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber/40 via-card to-cyan/30">
           <GraduationCap className="h-8 w-8" aria-hidden />
@@ -157,7 +382,11 @@ function GraduationCard({ stage5Done, stage5Total, graduated }: { stage5Done: nu
           <div className="font-mono text-xs text-muted-foreground">FINAL</div>
           <h2 className="text-2xl font-semibold">毕业项目</h2>
           <p className="text-sm text-muted-foreground">
-            {graduated ? '已经毕业。可以随时回去继续打磨毕业作品。' : open ? '一首 2–3 分钟、4–6 个声部的完整作品，从动机写到导出。' : `完成阶段 5 的全部课程后开放（${stage5Done}/${stage5Total}）。`}
+            {graduated
+              ? '已经毕业。可以随时回去继续打磨毕业作品。'
+              : open
+                ? '一首 2–3 分钟、4–6 个声部的完整作品，从动机写到导出。'
+                : `完成阶段 5 的全部课程后开放（${stage5Done}/${stage5Total}）。`}
           </p>
         </div>
       </div>

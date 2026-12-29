@@ -27,6 +27,7 @@ import { CoursePage } from '@/pages/CoursePage'
 import { LessonPage } from '@/pages/LessonPage'
 import { PortfolioPage } from '@/pages/PortfolioPage'
 import { TunerPage } from '@/pages/TunerPage'
+import { AcademyPage } from '@/pages/AcademyPage'
 import { StudioPage } from '@/pages/StudioPage'
 import { AIPracticePage } from '@/pages/AIPracticePage'
 import { GraduationPage } from '@/pages/GraduationPage'
@@ -109,6 +110,7 @@ const router = createBrowserRouter([
               { path: '/course/:lessonId', element: <LessonPage /> },
               { path: '/portfolio', element: <PortfolioPage /> },
               { path: '/tuner', element: <TunerPage /> },
+              { path: '/academy', element: <AcademyPage /> },
               { path: '/studio', element: <StudioPage /> },
               { path: '/graduation', element: <GraduationPage /> },
               { path: '/songs', element: <SongsPage /> },
