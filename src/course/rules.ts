@@ -3,7 +3,7 @@ import type { Composition, ModuleProgress } from '@/entities/types'
 import { LEVEL_UP_RATIO, LEVEL_WINDOW } from '@/services/masteryMath'
 import type { CreationSpec, SongCheck, SongCreationSpec, StageRequirement } from './types'
 import { SECTION_LABEL, emptyScore, type Score } from '@/music/score'
-import { TRACK_LABEL, ensureTracks } from '@/music/arrangement'
+import { TRACK_LABEL, ensureTracks, arrangementEvents } from '@/music/arrangement'
 import { analyzeArrangement } from '@/analysis/arrangementRules'
 import type { ChordTypeId } from '@/music/chords'
 
@@ -50,8 +50,8 @@ export function checkCreation(spec: CreationSpec, cells: ReadonlyArray<number | 
     }
     if (c.figure === 'syncopation') {
       // An off-beat hit whose following on-beat is silent.
-      const sync = hits.some((i) => i % 2 === 1 && !cells[i + 1])
-      if (!sync) problems.push('需要一次切分：反拍上的音，后面紧接的拍点不发声。')
+      const sync = hits.some((i) => i % 2 === 1 && i + 1 < cells.length && !cells[i + 1])
+      if (!sync) problems.push('在反拍起音，下一拍的正拍留空。最后一格之后没有下一拍，请把切分放在更早的位置。')
     }
     return { ok: problems.length === 0, problems }
   }
@@ -81,14 +81,15 @@ export function melodyNotes(comp: Pick<Composition, 'cells'>): Array<{ midi: num
   return comp.cells.map((x) => ({ midi: typeof x === 'number' && x >= 0 ? x : null, beats: 1 }))
 }
 
-const MINOR_LIKE: ScaleId[] = ['natural_minor', 'harmonic_minor', 'melodic_minor', 'pentatonic_minor', 'blues', 'dorian', 'phrygian']
-
-/** Major-key tonic whose signature fits the scale (relative major for minor-type scales). */
+// Offsets from each mode's tonic to its parent major. Pentatonic and blues
+// exercises use the signature of the parallel seven-note scale.
+const SIGNATURE_OFFSET: Record<ScaleId, number> = {
+  major: 0, natural_minor: 3, harmonic_minor: 3, melodic_minor: 3,
+  pentatonic_major: 0, pentatonic_minor: 3, blues: 3,
+  dorian: -2, phrygian: -4, lydian: -5, mixolydian: 5, locrian: 1,
+}
 export function signatureTonic(tonic: number, scale: ScaleId | undefined): number {
-  if (!scale) return tonic
-  if (MINOR_LIKE.includes(scale)) return tonic + 3
-  if (scale === 'mixolydian') return tonic + 5
-  return tonic
+  return tonic + (scale ? SIGNATURE_OFFSET[scale] : 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -137,14 +138,15 @@ function checkAdvanced(c: SongCheck, s: Score, problems: string[]) {
   if (!needsArrange) return
   const findings = analyzeArrangement(s)
   const tracks = ensureTracks(s)
-  const audible = tracks.filter((t) => !t.mute)
+  const sounding = new Set(arrangementEvents(s).map((e) => e.track))
+  const audible = tracks.filter((t) => sounding.has(t.id) && t.volume > 0)
   if (c.minVoices !== undefined) {
-    const voices = audible.length + (s.melody.length && !s.lead?.mute ? 1 : 0)
-    if (voices < c.minVoices) problems.push(`至少要有 ${c.minVoices} 个声部在演奏（含主旋律），现在是 ${voices} 个。打开被静音的轨道。`)
+    const voices = audible.length + (sounding.has('lead') && (s.lead?.volume ?? 1) > 0 ? 1 : 0)
+    if (voices < c.minVoices) problems.push(`至少要有 ${c.minVoices} 个声部在演奏（含主旋律），现在是 ${voices} 个。检查静音、独奏、音量和轨道上的音符。`)
   }
   if (c.needsTracks) {
     const miss = c.needsTracks.filter((k) => !audible.some((t) => t.kind === k))
-    if (miss.length) problems.push(`需要这些乐器在演奏：${miss.map((k) => TRACK_LABEL[k]).join('、')}。取消它们的静音。`)
+    if (miss.length) problems.push(`需要这些乐器在演奏：${miss.map((k) => TRACK_LABEL[k]).join('、')}。检查音符、音量、静音、独奏和段落休息设置。`)
   }
   if (c.changedFrom) {
     const { kind, pattern, timbre } = c.changedFrom
@@ -152,8 +154,8 @@ function checkAdvanced(c: SongCheck, s: Score, problems: string[]) {
     if (!t || (t.source === 'auto' && t.pattern === pattern && t.timbre === timbre)) problems.push(`换一种${TRACK_LABEL[kind]}的织体或音色（或转为手动），不要停在默认的弹法上。`)
   }
   if (c.needsWidePan) {
-    const pitched = audible.filter((t) => t.kind !== 'drums')
-    if (!(pitched.some((t) => t.pan <= -0.4) && pitched.some((t) => t.pan >= 0.4))) problems.push('把两件和声或旋律乐器分别往左、往右摆开（声像至少 40%），给中间的人声和贝斯留出位置。')
+    const pitched = audible.filter((t) => t.kind === 'keys' || t.kind === 'guitar')
+    if (!(pitched.some((t) => t.pan <= -0.4) && pitched.some((t) => t.pan >= 0.4))) problems.push('把键盘和吉他分别往左、往右摆开（声像至少 40%），给中间的人声和贝斯留出位置。')
   }
   if (c.needsSections) {
     const have = new Set((s.sections ?? []).map((x) => x.label))
@@ -164,7 +166,7 @@ function checkAdvanced(c: SongCheck, s: Score, problems: string[]) {
   if (c.bassKickLock && findings.find((f) => f.id === 'lock')?.severity !== 'good') problems.push('贝斯和底鼓要锁在一起：至少六成的底鼓上同时有贝斯音。')
   if (c.noRangeWarnings && findings.some((f) => f.id.startsWith('range-'))) problems.push('有轨道超出了乐器的常用音域，看看右侧的提示。')
   if (c.needsManual) {
-    const ok = tracks.some((t) => t.source === 'manual' && t.notes.length > 0 && !t.mute && (c.needsManual === true || t.kind === c.needsManual))
+    const ok = audible.some((t) => t.source === 'manual' && (c.needsManual === true || t.kind === c.needsManual))
     if (!ok) problems.push(c.needsManual === true ? '需要至少一轨手写的声部：把一轨转为手动，再改成你自己的。' : `需要把${TRACK_LABEL[c.needsManual]}轨转为手动，写出你自己的声部。`)
   }
   if (c.needsDropout && !(s.sections ?? []).some((x) => x.off && x.off.length)) problems.push('需要至少一个段落让某件乐器休息（段落里的“休息的乐器”），制造进出的层次。')

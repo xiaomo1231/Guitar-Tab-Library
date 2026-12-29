@@ -3,8 +3,7 @@ import type { StrumSegment } from './strum'
 import type { PlaySource } from './scales'
 
 /**
- * Guitar workshop curriculum. Two lines, eight units each; G1 ships rhythm
- * units 1–4, the rest are listed with the phase that will release them.
+ * Guitar workshop curriculum. Two lines, eight units each; each unit links to an instrument drill.
  */
 
 export type GuitarLine = 'rhythm' | 'lead'
@@ -75,12 +74,12 @@ export const RHYTHM_UNITS: GuitarUnit[] = [
     title: '换和弦',
     summary: '一分钟换和弦：两个和弦来回换，越快越稳越好。',
     intro:
-      '能按出和弦只是第一步，跟上歌曲的关键是**换得快**。\n\n“一分钟换和弦”是吉他老师最常用的练法：两个和弦来回换，每次换好后拨一下这个和弦的**根音弦**（最低的那个音），程序会听根音来计数。\n- 先求准，再求快：手指一起抬、一起落\n- 找“共同手指”：比如 C 换 Am，食指和中指不动\n- 每天练几分钟，换和弦的速度会很快提高\n\n> 根音弦：C 是第五弦，G 是第六弦，D 和 Dm 是第四弦，E 和 Em 是第六弦，A 和 Am 是第五弦。',
+      '能按出和弦只是第一步，跟上歌曲的关键是**换得快**。\n\n“一分钟换和弦”是吉他老师最常用的练法：两个和弦来回换，每次换好后，弹出本组开放和弦的**根音**。下列指法的根音刚好都在最低发声弦，转位和弦的最低音则可能是三音或五音。程序听根音计数，其他弦请逐根检查。\n- 先求准，再求快：手指一起抬、一起落\n- 找“共同手指”：比如 C 换 Am，食指和中指不动\n- 每天练几分钟，换和弦的速度会很快提高\n\n> 根音弦：C 是第五弦，G 是第六弦，D 和 Dm 是第四弦，E 和 Em 是第六弦，A 和 Am 是第五弦。',
     exercises: [
-      { id: 'R2-1', kind: 'change', title: 'Em ↔ Am', chords: ['Em', 'Am'], seconds: 60, target: 20, tip: '两个和弦形状一样，整体平移一根弦即可。' },
+      { id: 'R2-1', kind: 'change', title: 'Em ↔ Am', chords: ['Em', 'Am'], seconds: 60, target: 20, tip: 'Em 换 Am 时，五弦和四弦 2 品的两根手指各移向细弦一根，再加食指按二弦 1 品。换好的 Am 从五弦开始拨。' },
       { id: 'R2-2', kind: 'change', title: 'C ↔ Am', chords: ['C', 'Am'], seconds: 60, target: 24, tip: '食指和中指不动，只移动无名指。' },
       { id: 'R2-3', kind: 'change', title: 'G ↔ C', chords: ['G', 'C'], seconds: 60, target: 20, tip: '最常见、也最难的一组。先把每根手指要去的位置想好再动。' },
-      { id: 'R2-4', kind: 'change', title: 'D ↔ G', chords: ['D', 'G'], seconds: 60, target: 20, tip: '换到 G 时先放无名指的低音，再补其他手指。' },
+      { id: 'R2-4', kind: 'change', title: 'D ↔ G', chords: ['D', 'G'], seconds: 60, target: 20, tip: '换到 G 时先看准六弦 3 品，再检查五弦 2 品与一弦 3 品。' },
     ],
   },
   {
@@ -94,7 +93,7 @@ export const RHYTHM_UNITS: GuitarUnit[] = [
     exercises: [
       { id: 'R3-1', kind: 'strum', title: 'Em 四分下扫', pattern: 'quarters', tonic: 55, romans: ['vi'], bars: 4, bpm: 70, pass: 0.75, tip: '每拍一下，和伴奏的底鼓、军鼓对齐。', preset: 'clean-pop' },
       { id: 'R3-2', kind: 'strum', title: 'G – D 八分下上', pattern: 'eighths', tonic: 55, romans: ['I', 'V'], bars: 4, bpm: 70, pass: 0.75, tip: '每拍两下：下、上。换和弦时右手也不要停。', preset: 'clean-pop' },
-      { id: 'R3-3', kind: 'strum', title: 'G – C – D – G 八分', pattern: 'eighths', tonic: 55, romans: ['I', 'IV', 'V', 'I'], bars: 4, bpm: 80, pass: 0.75, tip: '每小节换一个和弦。换的时候可以先放掉最后一个上扫，给左手留时间。', preset: 'clean-pop' },
+      { id: 'R3-3', kind: 'strum', title: 'G – C – D – G 八分', pattern: 'eighths', tonic: 55, romans: ['I', 'IV', 'V', 'I'], bars: 4, bpm: 80, pass: 0.75, tip: '每小节换一个和弦。慢练时可以省略最后一个上扫，给左手留时间。正式跟拍时按谱补齐八下。', preset: 'clean-pop' },
     ],
   },
   {
@@ -119,9 +118,9 @@ export const RHYTHM_UNITS: GuitarUnit[] = [
     title: '强力和弦与闷音',
     summary: '摇滚、朋克的八分强力和弦和右手闷音。',
     intro:
-      '**强力和弦**只有根音和五度两个音（写作 E5、A5），没有三音，所以不分大小调，加了失真也很干净。这就是摇滚吉他几乎只弹它的原因。\n- 食指按根音，无名指按高两品的下一根弦\n- 不弹的弦用食指指肚轻轻碰住，防止杂音\n\n**右手闷音**（Palm Mute）：手掌外侧轻轻搭在琴桥附近的弦上再扫，声音变成短促、厚实的“嚓嚓”声。离琴桥越远闷得越重。\n\n> 打开监听，选“摇滚节奏”或“朋克”音色，强力和弦的味道才出得来。',
+      '**强力和弦**用根音和纯五度两种音（如 E5、A5），常再叠一个高八度根音。没有三音，单独听不出大、小三和弦的区别。失真下这种简洁配置通常容易分辨。\n- 根音在六弦或五弦时，食指按根音，无名指在相邻细弦按高两品的五音。小指可在再细一弦同品按高八度根音\n- 不弹的弦用食指指肚轻轻碰住，防止杂音\n\n**右手闷音**（Palm Mute）：手掌外侧轻轻搭在琴桥附近的弦上再扫，声音变成短促、厚实的“嚓嚓”声。离琴桥越远闷得越重。\n\n> 打开监听，选“摇滚节奏”或“朋克”音色，强力和弦的味道才出得来。',
     exercises: [
-      { id: 'R5-1', kind: 'chord-check', title: 'E5 与 A5', chords: ['E5', 'A5'], tip: '空弦强力和弦：E5 弹六、五弦，A5 弹五、四弦。' },
+      { id: 'R5-1', kind: 'chord-check', title: 'E5 与 A5', chords: ['E5', 'A5'], tip: '按图逐弦检查。E5 弹六弦空弦、五弦 2 品、四弦 2 品。A5 弹五弦空弦、四弦 2 品、三弦 2 品。' },
       { id: 'R5-2', kind: 'chord-check', title: 'G5 与 C5', chords: ['G5', 'C5'], tip: '可移动的指型：G5 根音在六弦三品，C5 根音在五弦三品。' },
       { id: 'R5-3', kind: 'strum', title: '八分闷音 · E5 G5 A5 G5', pattern: 'rock8', tonic: 52, romans: ['I', 'bIII', 'IV', 'bIII'], bars: 4, bpm: 100, pass: 0.75, tip: '全部下扫，右手掌轻搭琴桥。每一下都一样重。', preset: 'rock-rhythm', chordSuffix: '5' },
       { id: 'R5-4', kind: 'strum', title: '朋克冲刺 · A5 D5 E5', pattern: 'rock8', tonic: 57, romans: ['I', 'IV', 'V', 'IV'], bars: 4, bpm: 140, pass: 0.7, tip: '速度快时右手更要放松，用手腕的小幅度摆动。', preset: 'punk', chordSuffix: '5' },
@@ -139,7 +138,7 @@ export const RHYTHM_UNITS: GuitarUnit[] = [
       { id: 'R6-1', kind: 'chord-check', title: 'F（E 型横按）', chords: ['F'], tip: '一品横按，最难的第一个横按和弦。' },
       { id: 'R6-2', kind: 'chord-check', title: 'Bm 与 B（A 型横按）', chords: ['Bm', 'B'], tip: 'Bm 是二品的 Am 型，B 是二品的 A 型。' },
       { id: 'R6-3', kind: 'chord-check', title: 'F#m（E 型小三和弦）', chords: ['F#m'], tip: '二品的 Em 型，食指横按六根弦。' },
-      { id: 'R6-4', kind: 'strum', title: 'C Am F G · 流行万能型', pattern: 'pop', tonic: 60, romans: ['I', 'vi', 'IV', 'V'], bars: 4, bpm: 76, pass: 0.75, tip: '从 Am 换到 F：中指、无名指形状不变，食指横按。', preset: 'clean-pop' },
+      { id: 'R6-4', kind: 'strum', title: 'C Am F G · 流行万能型', pattern: 'pop', tonic: 60, romans: ['I', 'vi', 'IV', 'V'], bars: 4, bpm: 76, pass: 0.75, tip: '换到完整 F 时，食指横按 1 品，中指按三弦 2 品，无名指和小指分别按五弦与四弦 3 品。', preset: 'clean-pop' },
     ],
   },
   {
@@ -163,7 +162,7 @@ export const RHYTHM_UNITS: GuitarUnit[] = [
     title: '综合：主歌与副歌',
     summary: '跟一首完整伴奏弹主歌和副歌，段落之间换节奏型。',
     intro:
-      '真正的歌里，节奏吉他要在段落之间**换织体**：主歌收着，副歌放开。\n- 主歌用民谣型，力度轻一点\n- 副歌换成万能型，扫得更满\n- 换段落那一小节的第一拍最关键，要准时进来\n\n这个练习会单独统计“**换和弦的那一下**”是否准时，它最能看出左手换得够不够快。\n\n> 弹完一整首，你已经可以给大多数流行歌伴奏了。',
+      '真正的歌里，节奏吉他要在段落之间**换织体**：主歌收着，副歌放开。\n- 主歌用民谣型，力度轻一点\n- 副歌换成万能型，扩大扫弦范围。两种节奏型每小节都扫六下，第三拍的起音位置不同\n- 换段落那一小节的第一拍最关键，要准时进来\n\n这个练习会单独统计“**换和弦的那一下**”是否准时，它最能看出左手换得够不够快。\n\n> 弹完后再回听第 4、5 小节，确认切换风格时拍速没有变。',
     exercises: [
       {
         id: 'R8-1',
@@ -205,11 +204,11 @@ export const LEAD_UNITS: GuitarUnit[] = [
     title: '指板音名',
     summary: '六根弦前 12 品的音名。',
     intro:
-      '弹主音之前，先认识指板。记住三个规律就够了：\n- 相邻两品差一个**半音**；12 品是空弦的高八度\n- **E–F、B–C 之间只差一品**，其他相邻音名之间差两品\n- 六弦和一弦都是 E，它们的音名完全一样\n\n先记六弦和五弦：它们是强力和弦、横按和弦的根音所在。\n\n> 先用“认音”练眼睛，再用“找音”练手。',
+      '弹主音之前，先认识指板。记住三个规律就够了：\n- 相邻两品差一个**半音**；12 品是空弦的高八度\n- **E–F、B–C 之间只差一品**，其他相邻自然音名之间差两品\n- 标准调弦下六弦和一弦都是 E，同品音名相同，一弦高两个八度\n- 三弦 G 到二弦 B 只隔四个半音，其余相邻弦隔五个半音。找高八度时跨两根弦通常加两品，跨过 G 到 B 的边界要加三品\n\n先记六弦和五弦：它们是强力和弦、横按和弦的根音所在。\n\n> 先用“认音”练眼睛，再用“找音”练手。',
     exercises: [
       { id: 'L1-1', kind: 'note-name', title: '认音：六弦和五弦', count: 12, strings: [0, 1], tip: '从空弦音名往上数，E–F、B–C 只差一品。' },
       { id: 'L1-2', kind: 'note-find', title: '找音：六弦和五弦', count: 8, strings: [0, 1], tip: '听到正确的音就会进入下一题，不限时间。' },
-      { id: 'L1-3', kind: 'note-name', title: '认音：全部六根弦', count: 16, tip: '四弦的音名就是六弦往细弦移两根、高两品的位置。' },
+      { id: 'L1-3', kind: 'note-name', title: '认音：全部六根弦', count: 16, tip: '六弦 5 品的 A 与四弦 7 品的 A 相隔八度。四弦 7 品再往上一个八度，要到二弦 10 品。' },
       { id: 'L1-4', kind: 'note-find', title: '找音：全部六根弦', count: 10, tip: '同一个音在不同弦上有好几个位置，按题目指定的弦找。' },
     ],
   },
@@ -220,7 +219,7 @@ export const LEAD_UNITS: GuitarUnit[] = [
     title: '小调五声',
     summary: 'A 小调五声的五个把位。',
     intro:
-      '**小调五声音阶**只有五个音（A C D E G），没有半音，怎么弹都不难听，是摇滚、布鲁斯独奏的基础。\n\n它在指板上分成**五个把位**，每根弦两个音，首尾相接覆盖整个指板。先把第一把位（五品）练熟，再一个一个往上连。\n- 一指一品：食指负责最低的一品，小指负责最高的一品\n- 跟着节拍器，上行再下行，每拍一个音\n- 每个音弹完就换下一个，不要让音混在一起\n\n> 判定按每个音所在的节拍窗口测音高，节拍和音准都要对。',
+      '**A 小调五声音阶**的五个音是 A、C、D、E、G。相邻级之间没有半音，容易上手。长音和强拍仍要听当时的和弦，试着比较同一个音在不同和弦上的效果。\n\n它在指板上分成**五个把位**，每根弦两个音，首尾相接覆盖整个指板。先把第一把位（五品）练熟，再一个一个往上连。\n- 一指一品：食指负责最低的一品，小指负责最高的一品\n- 跟着节拍器，上行再下行，每拍一个音\n- 每个音弹完就换下一个，不要让音混在一起\n\n> 判定按每个音所在的节拍窗口测音高，节拍和音准都要对。',
     exercises: [
       { id: 'L2-1', kind: 'play', title: '第一把位（5–8 品）', source: { type: 'box', position: 1 }, bpm: 66, tip: '最常用的把位，根音 A 在六弦五品。', preset: 'clean-pop' },
       { id: 'L2-2', kind: 'play', title: '第二把位（7–10 品）', source: { type: 'box', position: 2 }, bpm: 66, tip: '从六弦八品的 C 开始。', preset: 'clean-pop' },
@@ -280,7 +279,7 @@ export const LEAD_UNITS: GuitarUnit[] = [
     title: '大调音阶与 CAGED',
     summary: '大调五声、自然大调，以及它们和和弦形状的对应。',
     intro:
-      '小调五声和**大调五声**用的是同一组形状：A 小调五声的第一把位，从八品的 C 开始弹，就是 C 大调五声。所以你已经会了。\n\n**CAGED** 是把指板分成五个和弦形状的方法：C、A、G、E、D 五个开放和弦的形状，搬到不同把位都能组成同一个和弦。每个和弦形状周围都“包着”一个音阶把位：\n- E 型横按和弦的位置 ↔ 根音在六弦的音阶把位\n- A 型横按和弦的位置 ↔ 根音在五弦的音阶把位\n\n弹音阶时注意亮色的根音，它们就是那个和弦形状的根音。\n\n> 独奏时先找到当前和弦的形状，再用它周围的音阶，最不容易“迷路”。',
+      'A 小调五声与**C 大调五声**使用相同的五个音名，指板上可以共用一组形状。先跟 Am 和弦落到 A，再跟 C 和弦落到 C。调性感来自动机、伴奏与收尾的共同作用，单换起始音未必能改变重心。\n\n**CAGED** 是把指板分成五个和弦形状的方法：C、A、G、E、D 五个开放和弦的形状，搬到不同把位都能组成同一个和弦。每个和弦形状周围都“包着”一个音阶把位：\n- E 型横按和弦的位置 ↔ 根音在六弦的音阶把位\n- A 型横按和弦的位置 ↔ 根音在五弦的音阶把位\n\n弹音阶时注意亮色的根音，它们就是那个和弦形状的根音。\n\n> 独奏时先找到当前和弦的形状，再用它周围的音阶，最不容易“迷路”。',
     exercises: [
       { id: 'L6-1', kind: 'play', title: 'C 大调五声（7–10 品）', source: { type: 'scale', name: 'C 大调五声', tonicPc: 0, scale: 'major-penta', lowFret: 7, highFret: 10 }, bpm: 66, tip: '和 A 小调五声第二把位同一个形状，根音换成 C。', preset: 'clean-pop' },
       { id: 'L6-2', kind: 'play', title: 'G 大调音阶（E 型，2–5 品）', source: { type: 'scale', name: 'G 大调音阶', tonicPc: 7, scale: 'major', lowFret: 2, highFret: 5 }, bpm: 60, tip: '围绕三品的 G 横按（E 型）展开，每根弦两到三个音。', preset: 'clean-pop' },
@@ -297,7 +296,7 @@ export const LEAD_UNITS: GuitarUnit[] = [
       '好听的独奏会**跟着和弦走**：每个小节的第一拍，落在当前和弦的音上（根音、三音或五音），听起来就“对上了”。\n- 先看下一个和弦是什么，提前想好落点\n- 三音最有色彩：Am 的 C、F 的 A、C 的 E、G 的 B\n- 其余的拍子可以自由用五声音阶连接\n\n这个练习只检查**每小节第一拍**弹的音是不是和弦音，其余的拍子你可以随意发挥。\n\n> 第一遍可以只在每小节第一拍弹一个长音，熟悉落点之后再在中间加句子。',
     exercises: [
       { id: 'L7-1', kind: 'target', title: 'Am F C G', tonic: 57, mode: 'minor', romans: ['i', 'VI', 'III', 'VII'], bars: 8, bpm: 76, pass: 0.75, tip: '落点建议：A（或 C）→ A（或 F）→ C（或 E）→ G（或 B）。', preset: 'lead' },
-      { id: 'L7-2', kind: 'target', title: 'Am Dm Em Am', tonic: 57, mode: 'minor', romans: ['i', 'iv', 'v', 'i'], bars: 8, bpm: 80, pass: 0.75, tip: 'Dm 的 F、Em 的 G 都在五声里，正好当落点。', preset: 'lead' },
+      { id: 'L7-2', kind: 'target', title: 'Am Dm Em Am', tonic: 57, mode: 'minor', romans: ['i', 'iv', 'v', 'i'], bars: 8, bpm: 80, pass: 0.75, tip: 'A 小调五声中，Dm 可选 D 或 A，Em 可选 E 或 G。想强调 Dm 的小三度，可从 A 自然小调补入 F。', preset: 'lead' },
     ],
   },
   {
@@ -307,7 +306,7 @@ export const LEAD_UNITS: GuitarUnit[] = [
     title: '即兴',
     summary: '跟伴奏即兴 8 小节，可以存进作品集。',
     intro:
-      '把前面学到的串起来：用 A 小调五声，跟着伴奏即兴 8 小节。\n- 分成四句：问—答—问—答\n- 句子之间留一两拍空白\n- 强拍尽量落在和弦音上\n- 最后一句可以用推弦把高潮推上去，再落回根音\n\n弹完后会显示统计：音阶内的比例、强拍和弦音的比例、留白、乐句数和音域，并给出建议。配置了 AI 还可以请它点评。觉得满意，可以把这段即兴转成旋律存进作品集，在作曲台里继续编。\n\n> 即兴没有标准答案。统计只是帮你看见自己的习惯。',
+      '把前面学到的串起来：用 A 小调五声，跟着伴奏即兴 8 小节。\n- 分成四句：问—答—问—答\n- 句子之间留一两拍空白\n- 强拍尽量落在和弦音上\n- 最后一句可以用推弦把高潮推上去，再落回根音\n\n本单元按 A 自然小调统计调内音，B 和 F 也算在内。弹完后会显示音阶内的比例、强拍和弦音的比例、留白、乐句数和音域，并给出建议。配置了 AI 还可以请它点评。觉得满意，可以把这段即兴转成旋律存进作品集，在作曲台里继续编。\n\n> 即兴没有唯一写法。这里的基础通过条件是至少识别出 12 个音，并有 70% 在调内。分句、留白与强拍落点还要靠自己回听。',
     exercises: [
       { id: 'L8-1', kind: 'improv', title: '慢摇滚 · Am F C G', tonic: 57, mode: 'minor', romans: ['i', 'VI', 'III', 'VII'], bars: 8, bpm: 84, tip: '先用第一把位，留够空白。', preset: 'lead' },
       { id: 'L8-2', kind: 'improv', title: '小调律动 · Am Dm Am Em', tonic: 57, mode: 'minor', romans: ['i', 'iv', 'i', 'v'], bars: 8, bpm: 92, tip: '试着重复一个短动机，每次换一个结尾。', preset: 'lead' },

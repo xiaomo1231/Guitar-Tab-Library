@@ -15,7 +15,9 @@ export function BassPage() {
     [bpm, change] = useState<number>()
   const selected = pick ?? p.unit,
     unit = drills.bass[selected]
-  const past = logs.filter((x) => x.unit === selected && x.done.includes(1))
+  const past = logs.filter(
+    (x) => x.unit === selected && (!x.lesson || x.lesson === 'classic') && x.done.includes(1),
+  )
   const top = Math.max(
     0,
     ...past.filter((x) => x.rating === '稳定').map((x) => x.techBpm ?? x.tempo),
@@ -24,7 +26,7 @@ export function BassPage() {
   const go = useNavigate()
   async function schedule() {
     if (!p.done.includes(1))
-      await update('bass', { unit: selected, tempo: speed, rating: undefined })
+      await update('bass', { unit: selected, tempo: speed, rating: undefined, lesson: 'classic' })
     localStorage.setItem('practice:mode', 'bass')
     go('/today?task=tech')
   }

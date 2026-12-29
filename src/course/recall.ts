@@ -17,7 +17,7 @@ export const recallCards: Record<string, RecallCard> = {
   'L0-2': [
     '标准四弦贝斯的 A 弦空弦和第 12 品有何关系？',
     '都是 A，第 12 品高一个八度。相同音名可以落在不同音区。',
-    '先唱出想象中的高音再弹第 12 品，换到 D 弦复核。',
+    '先唱出想象中的高音再弹第 12 品，换到 D 弦第 7 品复核。',
     'L1-9',
   ],
   'L0-3': [
@@ -482,6 +482,7 @@ export interface StudyState {
   due?: number
   level?: number
   saved?: boolean
+  improv?: boolean
 }
 export type Notebook = Record<string, StudyState>
 const days = [1, 3, 7, 14, 30]

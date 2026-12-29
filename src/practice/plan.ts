@@ -1,3 +1,4 @@
+import type { Progress } from './strings/schedule'
 import { soloDrills } from './solo'
 import { localDateKey } from '@/services/progressRules'
 export type Mode = 'bass' | 'guitar'
@@ -17,6 +18,9 @@ export interface Entry {
   unit: number
   topic: number
   tempo: number
+  startAt?: string
+  lesson?: string
+  lessons?: Record<string, Progress>
   found?: number
   clean?: number
   techBpm?: number
@@ -200,7 +204,7 @@ export function makePlan(history: Entry[], mode: Mode, date = localDateKey()): E
   const past = history
     .filter((x) => x.mode === mode && x.date < date)
     .sort((a, b) => b.date.localeCompare(a.date))
-  const prev = past.find((x) => x.done.includes(1))
+  const prev = past.find((x) => x.done.includes(1) && (!x.lesson || x.lesson === 'classic'))
   const advance = prev?.rating === '稳定'
   const unit =
     mode === 'bass'
@@ -214,7 +218,9 @@ export function makePlan(history: Entry[], mode: Mode, date = localDateKey()): E
       : prev
         ? (prev.unit + Number(advance)) % drills[mode].length
         : 0
-  const last = past.find((x) => x.done.includes(1) && x.unit === unit)
+  const last = past.find(
+    (x) => x.done.includes(1) && x.unit === unit && (!x.lesson || x.lesson === 'classic'),
+  )
   const reviewed = past.filter((x) => x.done.includes(2))
   const due = concepts.map((_, i) => {
     const logs = reviewed.filter((x) => x.topic === i)
@@ -258,11 +264,22 @@ export function makePlan(history: Entry[], mode: Mode, date = localDateKey()): E
   }
 }
 export function summary(logs: Entry[]) {
-  const played = logs.filter((x) => x.found || x.done.length || x.seconds.some(Boolean))
+  const played = logs.filter(
+    (x) =>
+      x.found ||
+      Object.values(x.lessons ?? {}).some((p) => p.lab || p.quiz !== undefined || p.rating) ||
+      x.done.length ||
+      x.seconds.some(Boolean),
+  )
   return {
     days: new Set(played.map((x) => x.date)).size,
     seconds: played.reduce((t, x) => t + x.seconds.reduce((a, b) => a + b, 0), 0),
     tasks: played.reduce((t, x) => t + x.done.length, 0),
-    review: played.filter((x) => x.wrong || x.rating === '再练').length,
+    review: played.filter(
+      (x) =>
+        x.wrong ||
+        x.rating === '再练' ||
+        Object.values(x.lessons ?? {}).some((r) => r.missed || r.rating === '再练'),
+    ).length,
   }
 }

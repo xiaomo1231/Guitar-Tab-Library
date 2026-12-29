@@ -1,3 +1,4 @@
+import { ImprovBridge } from '@/widgets/lesson/ImprovBridge'
 import { useState, useEffect } from 'react'
 import { readBook } from '@/course/recallStorage'
 import { isDue, matches } from '@/course/recall'
@@ -83,6 +84,8 @@ export function CoursePage() {
           </Link>
         )}
       </header>
+
+      <ImprovBridge />
 
       {error && (
         <p role="alert">

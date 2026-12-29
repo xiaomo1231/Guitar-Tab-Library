@@ -1,5 +1,5 @@
 import {VocalPage} from './pages/VocalPage'
-import { BassPage } from './practice/BassPage'
+import {Workshop} from './practice/strings/Workshop'
 import { useEffect } from 'react'
 import {
   createBrowserRouter,
@@ -31,7 +31,6 @@ import { AcademyPage } from '@/pages/AcademyPage'
 import { StudioPage } from '@/pages/StudioPage'
 import { AIPracticePage } from '@/pages/AIPracticePage'
 import { GraduationPage } from '@/pages/GraduationPage'
-import { GuitarPage } from '@/pages/GuitarPage'
 import { GuitarSetupPage } from '@/pages/GuitarSetupPage'
 import { GuitarTonePage } from '@/pages/GuitarTonePage'
 import { GuitarUnitPage } from '@/pages/GuitarUnitPage'
@@ -97,7 +96,7 @@ const router = createBrowserRouter([
           {
             element: <Shell />,
             children: [
-              { path: '/bass', element: <BassPage /> },
+              { path: '/bass', element: <Workshop key="bass" mode="bass" /> },
               { path: '/today', element: <PracticePage /> },
               { path: '/growth', element: <HistoryPage /> },
               { path: '/music', element: <Shelf /> },
@@ -126,7 +125,7 @@ const router = createBrowserRouter([
               {path:'/vocal',element:<VocalPage/>},
               { path: '/sing', element: <SingListPage /> },
               { path: '/sing/:kind/:id', element: <SingPage /> },
-              { path: '/guitar', element: <GuitarPage /> },
+              { path: '/guitar', element: <Workshop key="guitar" mode="guitar" /> },
               { path: '/guitar/setup', element: <GuitarSetupPage /> },
               { path: '/guitar/tone', element: <GuitarTonePage /> },
               { path: '/guitar/ai', element: <GuitarAIPage /> },

@@ -7,7 +7,8 @@ import { ProfileService } from '@/services/profileService'
 import { BadgeService } from '@/services/badgeService'
 import { RunService } from '@/services/runService'
 import { moduleInfo } from '@/drills/types'
-import { degreeFromSemitone, degreeLabel, scaleById, scaleNotes } from '@/music/scales'
+import { bassExamples, scaleRole } from '@/course/theoryTools'
+import { scaleById, scaleNotes } from '@/music/scales'
 import { MelodyStaff } from '@/widgets/notation/MelodyStaff'
 import { InstrumentView } from '@/widgets/instrument/InstrumentView'
 import { DrillRunner, type DrillSummary } from '@/widgets/drill/DrillRunner'
@@ -88,26 +89,29 @@ export function LessonBlockView({ block, done, onDrillPassed, lessonId }: { bloc
           </ul>
         </section>
       )
-    case 'instrument':
+    case 'instrument': {
+      const example = instrument === 'bass' && block.mode !== 'all' ? bassExamples(block.notes, block.labels) : block
       return (
         <Frame
           title={block.title}
-          action={<PlayButton playing={playing} onClick={() => void play(block.notes.map((m, i) => ({ midi: m, duration: 0.5, at: i * 0.45 })))} />}
+          action={<PlayButton playing={playing} onClick={() => void play(example.notes.map((m, i) => ({ midi: m, duration: 0.5, at: i * 0.45 })))} />}
         >
           <InstrumentView
             instrument={instrument}
-            notes={block.notes}
-            {...(block.labels ? { labels: block.labels } : {})}
+            notes={example.notes}
+            {...(example.labels ? { labels: example.labels } : {})}
             {...(block.rootPc !== undefined ? { rootPc: block.rootPc } : {})}
             {...(block.mode ? { mode: block.mode } : {})}
             onNote={(m) => void play([{ midi: m, duration: 0.6, at: 0 }])}
           />
+          {'truncated' in example && example.truncated && <p className="mt-2 text-sm text-muted-foreground">贝斯示范选用前 12 品能弹到的八度。同一音名可以在不同音区出现。</p>}
           {block.caption && <p className="mt-2 text-sm text-muted-foreground">{block.caption}</p>}
         </Frame>
       )
+    }
     case 'scale': {
       const notes = scaleNotes(block.tonic, block.scale, true)
-      const labels = notes.map((m) => degreeLabel(degreeFromSemitone(m - block.tonic)))
+      const labels = notes.map((m) => scaleRole(block.scale, m - block.tonic))
       return (
         <Frame
           title={block.title}
@@ -115,10 +119,10 @@ export function LessonBlockView({ block, done, onDrillPassed, lessonId }: { bloc
         >
           <MelodyStaff notes={notes.map((m) => ({ midi: m, beats: 1 }))} keyTonic={signatureTonic(block.tonic, block.scale)} timeSignature={null} />
           <div className="mt-3">
-            <InstrumentView instrument={instrument} notes={notes.slice(0, -1)} labels={labels} rootPc={block.tonic % 12} mode={instrument === 'guitar' || instrument === 'bass' ? 'all' : 'positions'} />
+            <InstrumentView instrument={instrument} notes={notes.slice(0, -1)} labels={labels} rootPc={block.tonic % 12} mode={instrument === 'guitar' || instrument === 'bass' ? 'all' : 'positions'} onNote={(m) => void play([{ midi: m, duration: 0.5, at: 0 }])} />
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            {scaleById(block.scale).flavor}
+            {block.scale === 'pentatonic_major' ? '大调中省去第 4、7 级。试着把长音落在当前和弦的成员音上。' : scaleById(block.scale).flavor}
             {block.caption ? ` ${block.caption}` : ''}
           </p>
         </Frame>

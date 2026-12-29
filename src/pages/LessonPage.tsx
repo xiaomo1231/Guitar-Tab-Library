@@ -1,3 +1,4 @@
+import { ImprovBridge } from '@/widgets/lesson/ImprovBridge'
 import { useCallback, useEffect, useState } from 'react'
 import { LessonBookmark, LessonRecall } from '@/widgets/lesson/LessonRecall'
 import { Link, Navigate, useParams } from 'react-router-dom'
@@ -255,6 +256,8 @@ function LessonView({ lesson }: { lesson: Lesson }) {
           </div>
         ))}
       </div>
+
+      <ImprovBridge lessonId={lesson.id} />
 
       <HandsOnSection lesson={lesson} progress={progress} onProgress={setProgress} />
 

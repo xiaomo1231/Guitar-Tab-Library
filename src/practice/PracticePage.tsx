@@ -1,3 +1,6 @@
+import { Review } from './strings/Review'
+import { Classroom } from './strings/Workshop'
+import { forToday, lessonById, theoryLink } from './strings/schedule'
 import { SoloBoard } from './SoloBoard'
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -66,7 +69,15 @@ function Ear() {
     </div>
   )
 }
-function Theory({ p, save }: { p: Entry; save: (patch: Partial<Entry>) => void }) {
+function Theory({
+  p,
+  save,
+  lesson,
+}: {
+  p: Entry
+  lesson: string
+  save: (patch: Partial<Entry>) => void
+}) {
   const [title, explain, q, ...rest] = concepts[p.topic]
   const rotate = (p.topic + Number(p.date.slice(-2))) % 3
   return (
@@ -98,11 +109,14 @@ function Theory({ p, save }: { p: Entry; save: (patch: Partial<Entry>) => void }
       <Link to="/course" className="inline-block text-cyan">
         继续六阶段乐理课程 →
       </Link>
+      <Link to={theoryLink(p.mode, lesson)} className="block text-cyan">
+        即兴专题 · 听和弦，选落点，再上琴 →
+      </Link>
       <Board mode={p.mode} />
     </div>
   )
 }
-function Session({ p, initial }: { p: Entry; initial: number }) {
+function Session({ p, initial, logs }: { p: Entry; initial: number; logs: Entry[] }) {
   const [slot, focus] = useState(initial),
     [running, run] = useState(false)
   const mode = p.mode,
@@ -115,9 +129,12 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
   const target = sizes[slot] * 60
   const current = p.seconds[slot]
   const unit = drills[mode][p.unit]
+  const { chosen, classic, chapters, reason } = forToday(p, logs)
+  const today = chapters.find((c) => c.lesson === chosen)!
+  const course = slot === 1 && !classic
   const titles = [
     mode === 'bass' ? '指板盲找音' : '半音阶爬格',
-    unit[0],
+    classic ? unit[0] : chosen.title,
     concepts[p.topic][0],
     '听辨与复习',
     p.target?.title ?? '选一首练习曲',
@@ -157,7 +174,16 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
     const result = await update(
       mode,
       (x) => ({
-        ...(!done && slot === 1 ? { techBpm: x.tempo } : {}),
+        ...(!done && slot === 1 ? { techBpm: x.tempo, lesson: 'classic' } : {}),
+        ...(done && course && x.lessons?.[chosen.id]
+          ? {
+              rating: undefined,
+              lessons: {
+                ...x.lessons,
+                [chosen.id]: { ...x.lessons[chosen.id], rating: undefined },
+              },
+            }
+          : {}),
         done: done ? x.done.filter((i) => i !== slot) : [...new Set([...x.done, slot])],
       }),
       date,
@@ -192,6 +218,20 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
           <span className="num text-foreground">{time(p.seconds.reduce((a, b) => a + b, 0))}</span>
         </div>
       </div>
+      {!classic && slot !== 1 && (
+        <button
+          onClick={() => move(1)}
+          className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan/25 bg-cyan/5 px-4 py-3 text-left text-sm"
+        >
+          <span>
+            <span className="mr-3 text-cyan">
+              {p.done.includes(1) ? '技术已完成' : p.lesson ? '已安排' : reason}
+            </span>
+            {chosen.title}
+          </span>
+          <span className="text-cyan">进入技术练习 →</span>
+        </button>
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(210px,0.8fr)_minmax(0,2fr)]">
         <div>
           <div className="divide-y divide-border">
@@ -248,7 +288,42 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
               {mode === 'bass' ? <SoloBoard unit={8} tempo={p.tempo} /> : <Board mode={mode} />}
             </>
           )}
-          {slot === 1 && (
+          {slot === 1 && !done && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant={classic ? 'outline' : 'default'}
+                onClick={() => save({ lesson: chosen.id, rating: undefined })}
+              >
+                系统跟练
+              </Button>
+              <Button
+                size="sm"
+                variant={classic ? 'default' : 'outline'}
+                onClick={() => save({ lesson: 'classic', rating: undefined })}
+              >
+                经典专项{mode === 'guitar' ? '与每日一练' : ''}
+              </Button>
+            </div>
+          )}
+          {course && (
+            <Classroom
+              daily
+              assigned
+              p={p}
+              lesson={chosen}
+              key={chosen.id}
+              speed={today.bpm}
+              previous={today.previous}
+              previousDate={today.previousDate}
+              after={(result) => {
+                run(false)
+                if (!done && result.done.length < 5)
+                  move(sections.findIndex((_, i) => !result.done.includes(i)))
+              }}
+            />
+          )}
+          {slot === 1 && classic && (
             <>
               <div className="rounded-lg bg-muted p-4 font-mono text-xl text-amber">{unit[1]}</div>
               <p>{unit[2]}</p>
@@ -272,7 +347,7 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
                 连续四轮干净、合拍再选稳定。下次遇到这项会提速 4 BPM，选再练则明天降速复习。
               </p>
               {mode === 'bass' && (
-                <Link className="block text-cyan" to="/bass">
+                <Link className="block text-cyan" to="/bass?classic=1">
                   选择贝斯专项练习 →
                 </Link>
               )}
@@ -302,7 +377,7 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
               )}
             </>
           )}
-          {slot === 2 && <Theory p={p} save={save} />}
+          {slot === 2 && <Theory p={p} save={save} lesson={chosen.id} />}
           {slot === 3 && <Ear />}
           {slot === 4 && (
             <>
@@ -337,7 +412,7 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
               {p.songBpm && <span className="ml-3 text-sm">已记 {p.songBpm} BPM</span>}
             </>
           )}
-          {slot !== 3 && (
+          {slot !== 3 && !course && (
             <div className="space-y-3 border-t border-border pt-4">
               <label className="flex items-center gap-4">
                 <span className="num w-24 shrink-0">{p.tempo} BPM</span>
@@ -353,27 +428,29 @@ function Session({ p, initial }: { p: Entry; initial: number }) {
               <Pulse tempo={p.tempo} />
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <span className="text-sm text-muted-foreground">
-              {done
-                ? '本项已完成'
-                : slot === 1 && !p.rating
-                  ? '先选择本次表现'
-                  : slot === 2 && p.answer !== 0
-                    ? '答对后即可完成'
-                    : current >= target
-                      ? '已达到建议时长'
-                      : '按实际练习情况确认'}
-            </span>
-            <Button
-              variant={done ? 'outline' : 'default'}
-              disabled={!done && ((slot === 1 && !p.rating) || (slot === 2 && p.answer !== 0))}
-              onClick={() => toggle().catch(fail)}
-            >
-              {done ? '撤销完成' : '完成本项'}
-              <Check />
-            </Button>
-          </div>
+          {(!course || done) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <span className="text-sm text-muted-foreground">
+                {done
+                  ? '本项已完成'
+                  : slot === 1 && !p.rating
+                    ? '先选择本次表现'
+                    : slot === 2 && p.answer !== 0
+                      ? '答对后即可完成'
+                      : current >= target
+                        ? '已达到建议时长'
+                        : '按实际练习情况确认'}
+              </span>
+              <Button
+                variant={done ? 'outline' : 'default'}
+                disabled={!done && ((slot === 1 && !p.rating) || (slot === 2 && p.answer !== 0))}
+                onClick={() => toggle().catch(fail)}
+              >
+                {done ? '撤销完成' : '完成本项'}
+                <Check />
+              </Button>
+            </div>
+          )}
         </section>
       </div>
       <section className="space-y-3">
@@ -429,6 +506,7 @@ export function PracticePage() {
       </header>
       <Session
         key={p.id}
+        logs={logs}
         p={p}
         initial={
           params.get('task') === 'tech'
@@ -534,10 +612,24 @@ export function HistoryPage() {
             {x.date} · {names[x.mode]} {x.done.length}/5 {time(summary([x]).seconds)}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {drills[x.mode][x.unit][0]} · {x.techBpm ?? x.tempo} BPM {x.rating}{' '}
-            {concepts[x.topic][0]} {x.wrong ? '需复习' : ''}{' '}
+            {lessonById(x.mode, x.lesson)?.title ?? drills[x.mode][x.unit][0]} ·{' '}
+            {x.techBpm ?? x.tempo} BPM {x.rating} {concepts[x.topic][0]} {x.wrong ? '需复习' : ''}{' '}
             {x.attempted ? ' · 每日一练 ' + x.day : ''}
           </p>
+          {Object.entries(x.lessons ?? {}).map(([id, r]) => (
+            <div key={id} className="space-y-1 rounded-xl bg-muted p-3 text-sm">
+              <Link className="text-cyan" to={'/' + x.mode + '?lesson=' + id}>
+                {lessonById(x.mode, id)?.title} →
+              </Link>
+              <p>
+                {r.quiz === 0 ? '自测通过' : r.missed ? '自测待补' : '未自测'} ·{' '}
+                {r.rating ?? '练习中'} {r.bpm && ' · ' + r.bpm + ' BPM'}
+              </p>
+              <p>{r.lab?.detail}</p>
+              <Review mode={x.mode} progress={r} />
+              <p className="whitespace-pre-wrap break-words">{r.note}</p>
+            </div>
+          ))}
           {!!x.found && (
             <p>
               指板找音 · 首次命中 {x.clean ?? 0} / {x.found}

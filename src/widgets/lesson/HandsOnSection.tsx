@@ -128,7 +128,7 @@ function StepRunner({ step, onResult }: { step: HandsOnStep; onResult: (passed: 
     }
   }, [symbol, shapeFor])
   const strum = step.kind === 'progression' ? strumSpec(step) : null
-  const useChordWidget = guitar && step.kind === 'chord' && hasShape
+  const useChordWidget = guitar && step.kind === 'chord' && step.inversion === 0 && hasShape
   const useStrumWidget = guitar && step.kind === 'progression' && strum !== null
   const question = useMemo(() => (useChordWidget || useStrumWidget ? null : stepQuestion(step, profile, { notesOnly: true })), [step, profile, useChordWidget, useStrumWidget])
   const [result, setResult] = useState<GradeResult | null>(null)

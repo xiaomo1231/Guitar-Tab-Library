@@ -6,6 +6,7 @@ import { romanChord, romanLabel, type Mode, type RomanId } from '@/music/keys'
 import { pitchClass } from '@/music/pitch'
 import { chordSymbolFor, emptyScore, type Score } from '@/music/score'
 import { spell, spelledName } from '@/music/spelling'
+import { chordRole } from '@/course/theoryTools'
 import { useProfileStore } from '@/features/profile/profileStore'
 import { useChordShapes } from '@/features/instrument/useGuitarSetup'
 import { ChordDiagram } from '@/widgets/instrument/ChordDiagram'
@@ -19,8 +20,6 @@ function shapeSuffix(type: ChordTypeId): string | null {
   const map: Partial<Record<ChordTypeId, string>> = { maj: '', min: 'm', dom7: '7', min7: 'm7', maj7: 'maj7', power: '5' }
   return map[type] ?? null
 }
-
-const CHORD_TONE_LABELS = ['根', '三', '五', '七']
 
 function useArrangementPlayer() {
   const [playing, setPlaying] = useState(false)
@@ -76,7 +75,7 @@ export function ChordBlock({ title, root, quality, inversion = 0, caption }: { t
           <MelodyStaff notes={notes.map((m) => ({ midi: m, beats: 1 }))} showKeySignature={false} timeSignature={null} />
           <div className="text-center font-display text-lg font-semibold">
             {rootName}
-            {chordTypeById(quality).symbol}
+            {chordTypeById(quality).symbol}{inversion > 0 ? '/' + spelledName(spell(notes[0]!)) : ''}
           </div>
         </div>
         <div className="col-span-3">
@@ -86,7 +85,14 @@ export function ChordBlock({ title, root, quality, inversion = 0, caption }: { t
               {found?.playedAs && <span className="text-[11px] text-muted-foreground">{found.playedAs}</span>}
             </div>
           ) : (
-            <InstrumentView instrument={instrument} notes={notes} rootPc={pitchClass(root)} labels={notes.map((m) => CHORD_TONE_LABELS[chordTypeById(quality).intervals.indexOf(((m - root) % 12 + 12) % 12)] ?? '')} />
+            <InstrumentView
+              instrument={instrument}
+              notes={notes}
+              rootPc={pitchClass(root)}
+              labels={notes.map((m) => chordRole(quality, m - root))}
+              mode={instrument === 'bass' ? 'all' : 'positions'}
+              onNote={(midi) => void engine.ensureAudio().then(() => engine.playNote(midi, 0.5))}
+            />
           )}
         </div>
       </div>

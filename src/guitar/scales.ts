@@ -53,7 +53,7 @@ export const LICKS: ReadonlyArray<{ id: string; name: string; note: string; bpm:
   {
     id: 'lick-climb',
     name: '上行三连',
-    note: '在高音两根弦上，“问”一句往上走，最后落在根音 A。',
+    note: '从三弦向细弦上行，到一弦 5 品的 A，再回到二弦 5 品的 E。',
     bpm: 76,
     notes: [
       { string: 3, fret: 5, beats: 0.5 },
@@ -113,7 +113,7 @@ export const LICKS: ReadonlyArray<{ id: string; name: string; note: string; bpm:
   {
     id: 'legato-hammer',
     name: '击弦三连',
-    note: '只拨第一个音，后面的音用左手手指“砸”在品上发声。',
+    note: '每对同弦音只拨第一音，再用左手击出第二音。最后另拨二弦 8 品，保持长音。',
     bpm: 70,
     notes: [
       { string: 3, fret: 5, beats: 0.5, tech: 'hammer' },
@@ -189,10 +189,10 @@ export function noteQuiz(count: number, strings: readonly number[], seed: number
   })
   const out: NoteQuizItem[] = []
   while (out.length < count && pool.length) {
-    const i = Math.floor(rnd() * pool.length)
-    const item = pool[i]!
-    if (!out.length || out[out.length - 1]!.name !== item.name) out.push(item)
-    if (out.length > count * 4) break
+    const lastName = out.at(-1)?.name
+    const eligible = lastName ? pool.filter((item) => item.name !== lastName) : pool
+    if (!eligible.length) break
+    out.push(eligible[Math.floor(rnd() * eligible.length)]!)
   }
   return out
 }

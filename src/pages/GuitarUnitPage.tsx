@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, Circle, Lightbulb } from 'lucide-react'
 import { guitarUnit, type GuitarExercise } from '@/guitar/units'
+import { guitarLessons } from '@/practice/strings/guitar'
 import { GuitarService } from '@/services/guitarService'
 import { afterGuitarAttempt } from '@/services/guitarRewards'
 import { useAsync } from '@/shared/lib/useAsync'
@@ -65,18 +66,26 @@ export function GuitarUnitPage() {
     [refreshProfile, reload, unit],
   )
 
-  if (!unit || unit.comingIn) return <Navigate to="/guitar" replace />
+  if (!unit || unit.comingIn) return <Navigate to="/guitar?classic=1" replace />
+  const lesson = guitarLessons.find((item) => item.unit === unit.id)
   const active = unit.exercises.find((e) => e.id === activeId) ?? unit.exercises[0]!
   const rowOf = (id: string) => progress?.find((p) => p.exerciseId === id)
 
   return (
     <div className="space-y-8">
-      <Link
-        to="/guitar"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" /> 吉他工坊
-      </Link>
+      <nav className="flex flex-wrap items-center gap-4 text-sm" aria-label="吉他课程">
+        <Link
+          to="/guitar?classic=1"
+          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> 专项练习列表
+        </Link>
+        {lesson && (
+          <Link to={`/guitar?lesson=${lesson.id}`} className="text-primary hover:underline">
+            本课讲解与每日练习 · {lesson.title}
+          </Link>
+        )}
+      </nav>
       <header>
         <div className="font-mono text-xs uppercase tracking-[0.25em] text-muted-foreground">
           {unit.line === 'rhythm' ? '节奏吉他' : '主音吉他'} · 单元 {unit.index}

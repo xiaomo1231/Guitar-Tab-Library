@@ -18,6 +18,7 @@ import { METERS, type MeterId } from '@/music/rhythm'
 import { scaleById, scaleNotes, type ScaleId } from '@/music/scales'
 import { spell, spelledName } from '@/music/spelling'
 import { RELATIVE_MAJOR } from '@/songs/practice'
+import { signatureTonic } from './rules'
 import type { Lesson, LessonBlock } from './types'
 
 export type HandsOnStep =
@@ -54,7 +55,7 @@ function candidates(block: LessonBlock, i: number): HandsOnStep[] {
         : []
     case 'scale': {
       const notes = scaleNotes(block.tonic, block.scale as ScaleId, true).map((midi) => ({ midi, beats: 1 }))
-      return [{ id: `h-scale-${i}`, kind: 'play', title: `弹一遍 ${rootName(block.tonic)} ${scaleById(block.scale as ScaleId).name}`, notes, bpm: 72, keyTonic: block.tonic, what: '音阶' }]
+      return [{ id: `h-scale-${i}`, kind: 'play', title: `弹一遍 ${rootName(block.tonic)} ${scaleById(block.scale as ScaleId).name}`, notes, bpm: 72, keyTonic: signatureTonic(block.tonic, block.scale), what: '音阶' }]
     }
     case 'instrument': {
       if (block.notes.length < 1 || block.notes.length > 8) return []
@@ -83,7 +84,7 @@ function candidates(block: LessonBlock, i: number): HandsOnStep[] {
  */
 const EXTRA: Record<string, HandsOnStep[]> = {
   // 自然小调与关系调: play the relative minor itself.
-  'L1-4': [{ id: 'h-x-minor', kind: 'play', title: '弹一遍 A 自然小调（C 大调的关系小调）', notes: scaleNotes(57, 'natural_minor', true).map((midi) => ({ midi, beats: 1 })), bpm: 72, keyTonic: 57, what: '音阶' }],
+  'L1-4': [{ id: 'h-x-minor', kind: 'play', title: '弹一遍 A 自然小调（C 大调的关系小调）', notes: scaleNotes(57, 'natural_minor', true).map((midi) => ({ midi, beats: 1 })), bpm: 72, keyTonic: 60, what: '音阶' }],
   // 音程：度数与性质: major vs minor third on the instrument.
   'L1-8': [
     {
@@ -185,10 +186,12 @@ function performQ(id: string, prompt: string, notes: MelodyNote[], bpm: number, 
 /** Who plays an instrument step: the main instrument, or the voice when there is none. */
 const player = (s: StudentSetup): 'voice' | Exclude<InstrumentId, 'none'> => (s.instrument === 'none' ? 'voice' : s.instrument)
 
-/** Chord tones low → high (with the root an octave up to finish), one beat each. */
+/** Ascending chord tones, then the starting bass in its next higher register. */
 export function arpeggio(root: number, quality: ChordTypeId, inversion = 0): MelodyNote[] {
   const tones = chordNotes(root, quality, inversion)
-  return [...tones, tones[0]! + 12].map((midi) => ({ midi, beats: 1 }))
+  let top = tones[0]! + 12
+  while (top <= tones[tones.length - 1]!) top += 12
+  return [...tones, top].map((midi) => ({ midi, beats: 1 }))
 }
 
 /** Root of each chord, `beatsEach` beats long. */
@@ -207,12 +210,12 @@ export function stepQuestion(step: HandsOnStep, setup: StudentSetup, opts: { not
     case 'chord': {
       if (setup.instrument === 'guitar' && !opts.notesOnly) return null
       const name = chordSymbol(rootName(step.root), step.quality)
-      return performQ(step.id, `跟着节拍，一拍一个音${on}出 ${name}（${chordTypeById(step.quality).name}）的分解和弦：从根音往上，最后回到高八度的根音。`, arpeggio(step.root, step.quality, step.inversion), 72, step.root, who, setup, 'arpeggio')
+      return performQ(step.id, `跟着节拍，一拍一个音${on}出 ${name}（${chordTypeById(step.quality).name}）的分解和弦：从${step.inversion ? '转位后的最低音' : '根音'}往上，最后回到更高音区的起始音。`, arpeggio(step.root, step.quality, step.inversion), 72, step.root, who, setup, 'arpeggio')
     }
     case 'progression': {
       if (setup.instrument === 'guitar' && !opts.notesOnly) return null
       const notes = progressionRoots(step.tonic, step.mode, step.romans, step.beatsEach)
-      return performQ(step.id, `跟着节拍${on}出每个和弦的根音：${step.romans.join(' – ')}（每个 ${notes[0]!.beats} 拍）。`, notes, 80, step.tonic, who, setup, 'melody')
+      return performQ(step.id, `跟着节拍${on}出每个和弦的根音：${step.romans.join(' – ')}（每个 ${notes[0]!.beats} 拍）。`, notes, 80, step.mode === 'minor' ? step.tonic + 3 : step.tonic, who, setup, 'melody')
     }
     case 'play':
       return performQ(step.id, `跟着节拍${on}出${step.what}，看谱上的音名。`, step.notes, step.bpm, step.keyTonic, who, setup, step.what === '音阶' ? 'scale' : 'melody')
