@@ -3,10 +3,11 @@
  * backing and (optionally) the original singer; every setting says why.
  * Apply, compare with the current mix (A/B on an excerpt), undo.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Sparkles, Undo2, Volume2 } from 'lucide-react'
 import type { MixSettings } from '@/songs/singTypes'
-import { autoMix, autoMixBalance, type AutoDirection, type AutoMixResult } from '@/audio/fx/autoMix'
+import { activeWindow } from '@/audio/fx/vocalTools'
+import { autoMixBalance, type AutoDirection, type AutoMixResult } from '@/audio/fx/autoMix'
 import { renderMix } from '@/audio/sing/mixChain'
 import { Button } from '@/shared/ui/Button'
 import { cn } from '@/shared/lib/utils'
@@ -46,7 +47,9 @@ export function AutoMixPanel({
   player,
   previewRegion,
   modular,
+  disabled,
 }: {
+  disabled?: boolean
   voice: AudioBuffer | null
   backing: AudioBuffer[]
   backingNames: string[]
@@ -67,7 +70,34 @@ export function AutoMixPanel({
   const [before, setBefore] = useState<MixSettings | null>(null)
   const [listening, setListening] = useState<string | null>(null)
 
-  const generate = async () => {
+  const latest = useRef(mix)
+  useEffect(() => {
+    latest.current = mix
+  }, [mix])
+  function applyMix(next: MixSettings) {
+    const { tune, autoLevel } = latest.current.vocal
+    onApply({ ...next, vocal: { ...next.vocal, tune, autoLevel } })
+  }
+  const generation = useRef({ value: 0 })
+  const hasReference = !!loadReference
+  useEffect(() => {
+    setDirection(hasReference ? 'reference' : 'clean')
+  }, [hasReference])
+  const working = useRef<Worker | null>(null)
+  useEffect(() => {
+    const gen = generation.current
+    gen.value++
+    setBusy(null)
+    setResult(null)
+    setBefore(null)
+    setError(null)
+    return () => {
+      gen.value++
+      working.current?.terminate()
+    }
+  }, [voice, backing, bpm, hasReference])
+  const generate = async (quick = false) => {
+    const token = ++generation.current.value
     if (!voice) return
     setError(null)
     setResult(null)
@@ -84,19 +114,50 @@ export function AutoMixPanel({
       if (!v) throw new Error('没有可以分析的人声。')
       setBusy('正在计算设置…')
       await new Promise((r) => setTimeout(r, 0))
-      const res = autoMix(
-        {
-          voice: v,
-          backing: b,
-          reference: ref,
-          sampleRate: RATE,
-          bpm,
-          ...(lowestMidi !== undefined ? { lowestMidi } : {}),
-          direction,
-          strength,
-        },
-        mix,
-      )
+      if (!v.some((a) => Math.abs(a) > 0.001))
+        throw Error('人声音量过低，请检查输入设备或换一段录音。')
+      if (token !== generation.current.value) return
+      const input = {
+        voice: v,
+        backing: b,
+        reference: ref,
+        sampleRate: RATE,
+        bpm,
+        ...(lowestMidi !== undefined ? { lowestMidi } : {}),
+        direction,
+        strength,
+      }
+      const res = await new Promise<AutoMixResult>((resolve, reject) => {
+        const worker = (working.current = new Worker(
+          new URL('../../audio/fx/autoMix.worker.ts', import.meta.url),
+          { type: 'module' },
+        ))
+        worker.onmessage = (e) => {
+          worker.terminate()
+          if (e.data.error) reject(new Error(e.data.error))
+          else resolve(e.data.result)
+        }
+        worker.onerror = (e) => {
+          worker.terminate()
+          reject(new Error(e.message || '分析失败'))
+        }
+        worker.postMessage({ input, mix })
+      })
+      if (token !== generation.current.value) return
+      if (quick) {
+        const m = res.mix
+        m.vocal.reverb.mix = Math.min(0.11, m.vocal.reverb.mix)
+        m.vocal.delay.on = false
+        m.master.limiter = true
+        m.master.ceilingDb = -1
+        m.master.targetLufs = -16
+        res.decisions = res.decisions.filter((d) => !['混响', '延迟', '母带'].includes(d.area))
+        res.decisions.push({
+          area: '成品',
+          text: '收短空间尾音，关闭延迟，混响比例不超过 11%。整曲导出目标 −16 LUFS，峰值上限 −1 dB。',
+        })
+        m.vocal.reverb.decay = Math.min(m.vocal.reverb.decay, 1.45)
+      }
       if (direction === 'reference' && !ref)
         res.decisions.unshift({
           area: '原唱',
@@ -105,9 +166,7 @@ export function AutoMixPanel({
       // Measure the processed voice and backing on an excerpt, then set the balance exactly.
       if (backing.length) {
         setBusy('正在试混并校准音量…')
-        const total = Math.max(voice.duration, ...backing.map((x) => x.duration))
-        const mid = total / 2
-        const region = { start: Math.max(0, mid - 30), end: Math.min(total, mid + 30) }
+        const region = activeWindow(v, RATE)
         const [pv, pb] = await Promise.all([
           renderMix({
             voice,
@@ -116,7 +175,7 @@ export function AutoMixPanel({
             mix: res.mix,
             bpm,
             part: 'voice',
-            sampleRate: RATE,
+            sampleRate: 44100,
             region,
           }),
           renderMix({
@@ -126,17 +185,22 @@ export function AutoMixPanel({
             mix: res.mix,
             bpm,
             part: 'backing',
-            sampleRate: RATE,
+            sampleRate: 44100,
             region,
           }),
         ])
-        res.mix = autoMixBalance(res.mix, monoOf(pv), monoOf(pb), RATE, res.targetBalanceDb)
+        res.mix = autoMixBalance(res.mix, monoOf(pv), monoOf(pb), 44100, res.targetBalanceDb)
       }
+      if (token !== generation.current.value) return
+      if (quick) {
+        setBefore(mix)
+        applyMix(res.mix)
+      } else setBefore(null)
       setResult(res)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (token === generation.current.value) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setBusy(null)
+      if (token === generation.current.value) setBusy(null)
     }
   }
 
@@ -153,6 +217,8 @@ export function AutoMixPanel({
         ],
         (i) => setListening(i === 0 ? '原来的设置' : '自动后期'),
       )
+    } catch (e) {
+      setError(String(e))
     } finally {
       setListening(null)
     }
@@ -213,16 +279,25 @@ export function AutoMixPanel({
         <Button
           size="sm"
           onClick={() => void generate()}
-          disabled={!voice || busy !== null}
+          disabled={disabled || !voice || busy !== null}
           className="ml-auto"
         >
           {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} 生成
         </Button>
+        {!modular && (
+          <Button
+            size="sm"
+            disabled={disabled || !voice || !!busy}
+            onClick={() => void generate(true)}
+          >
+            一键混音并应用
+          </Button>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">
         {direction === 'reference'
-          ? '按原唱的人声 / 伴奏音量比、音色和空间感来设，同时修好你录音里的问题（底噪、喷麦、忽大忽小、齿音、被伴奏盖住）。靠拢程度越高越像原唱的混法；音色最多改 ±6 dB，不会把你调成别人的声音。'
-          : '不参考原唱，只按你的声音和伴奏把问题修好，再配一个合适的风格。'}
+          ? '按原唱的人声 / 伴奏音量比、音色和空间感来设，同时按录音特征调整处理参数（底噪、喷麦、忽大忽小、齿音、被伴奏盖住）。靠拢程度越高越像原唱的混法；音色最多改 ±6 dB，不会把你调成别人的声音。'
+          : '根据人声音量、频谱和伴奏遮蔽调整均衡、压缩与空间。保留上方的修音设置。'}
       </p>
       {!voice && (
         <p className="text-xs text-muted-foreground">
@@ -239,7 +314,7 @@ export function AutoMixPanel({
           {error}
         </p>
       )}
-      {result && (
+      {result && !disabled && (
         <div className="space-y-3 rounded-2xl border border-border/80 bg-background/40 p-3">
           <ul className="space-y-1.5 text-sm">
             {result.decisions.map((d, i) => (
@@ -261,7 +336,7 @@ export function AutoMixPanel({
                 )
                   return
                 setBefore(mix)
-                onApply(result.mix)
+                applyMix(result.mix)
               }}
             >
               应用
@@ -279,7 +354,7 @@ export function AutoMixPanel({
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  onApply(before)
+                  applyMix(before)
                   setBefore(null)
                 }}
               >

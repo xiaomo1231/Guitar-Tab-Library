@@ -1,99 +1,114 @@
-/**
- * Voice processing that happens before the effect chain (offline, on the
- * buffer): phrase-by-phrase level riding, then pitch correction. Shared by
- * the 跟唱 desk and the 后期课堂. Cached per (buffer, settings).
- */
 import type { MixSettings } from '@/songs/singTypes'
-import { rideLevels, type PhraseSpan } from './autoLevel'
-import { correctPitch, emptyStats, scalePitchClasses, type TuneStats } from './pitchCorrect'
 import type { RefNote } from '@/songs/singAlong'
-
+import type { PhraseSpan } from './autoLevel'
+import type { Track } from './pitchCorrect'
+import { processVoice, type VoiceJob, type VoiceReport, type VoiceResult } from './voiceJob'
+export { referenceTarget } from './reference'
 const cache = new WeakMap<AudioBuffer, Map<string, AudioBuffer>>()
-const statsCache = new WeakMap<AudioBuffer, Map<string, TuneStats>>()
-
-/** How far around a moment to look for the original's note (singers come in a little early or late), ms. */
-const REF_WINDOW_MS = 150
-
-/**
- * Target lookup for "按原唱音高对齐": the original's note sounding within
- * ±150 ms (the one closest to what was sung), moved to the student's own
- * octave. Where the original has no note: leave it, or the nearest semitone.
- */
-export function referenceTarget(notes: readonly RefNote[], gaps: 'keep' | 'nearest'): (ms: number, centre: number) => number | null {
-  const sorted = [...notes].sort((a, b) => a.startMs - b.startMs)
-  const starts = sorted.map((n) => n.startMs)
-  return (ms, centre) => {
-    // first note that could still be sounding at ms − window
-    let lo = 0
-    let hi = starts.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (starts[mid]! < ms - REF_WINDOW_MS - 4000) lo = mid + 1
-      else hi = mid
-    }
-    let best: number | null = null
-    for (let i = lo; i < sorted.length && sorted[i]!.startMs <= ms + REF_WINDOW_MS; i++) {
-      const n = sorted[i]!
-      if (n.endMs < ms - REF_WINDOW_MS) continue
-      const folded = n.midi + 12 * Math.round((centre - n.midi) / 12)
-      if (best === null || Math.abs(folded - centre) < Math.abs(best - centre)) best = folded
-    }
-    if (best !== null) return best
-    return gaps === 'nearest' ? Math.round(centre) : null
-  }
+const analyses = new WeakMap<AudioBuffer, Track[]>()
+const reports = new WeakMap<AudioBuffer, VoiceReport>()
+export function reportFor(out: AudioBuffer | null) {
+  return out ? reports.get(out) : undefined
 }
-
-/** What the last pitch correction of this voice with these settings did (null before it ran). */
-export function prepStats(voice: AudioBuffer | null, m: MixSettings): TuneStats | null {
-  return voice ? (statsCache.get(voice)?.get(prepKey(m)) ?? null) : null
+export function prepKey(
+  m: MixSettings,
+  phrases: readonly PhraseSpan[] = [],
+  notes: readonly RefNote[] = [],
+) {
+  const { autoLevel: l, tune: t } = m.vocal
+  return JSON.stringify([
+    l.on && [l.strength, l.phraseDb, phrases.map((p) => [p.startMs, p.endMs])],
+    t.on && [t, t.scale === 'reference' && notes.map((n) => [n.startMs, n.endMs, n.midi])],
+  ])
 }
-
-/** The key of everything that changes the prepared voice. */
-export function prepKey(m: MixSettings): string {
-  const { autoLevel, tune } = m.vocal
-  return JSON.stringify([autoLevel.on && [autoLevel.strength, autoLevel.phraseDb], tune.on && [tune.amount, tune.speedMs, tune.scale, tune.keyTonic, tune.mode, tune.range, tune.gaps]])
-}
-
-export function needsPrep(m: MixSettings): boolean {
+export function needsPrep(m: MixSettings) {
   return m.vocal.autoLevel.on || m.vocal.tune.on
 }
-
-/** The voice as the chain should receive it (the same buffer when nothing applies). */
-export async function prepareVoice(voice: AudioBuffer, m: MixSettings, phrases: readonly PhraseSpan[], refNotes?: readonly RefNote[]): Promise<AudioBuffer> {
+function execute(
+  job: VoiceJob,
+  signal?: AbortSignal,
+  progress?: (n: number) => void,
+): Promise<VoiceResult> {
+  if (typeof Worker === 'undefined') return Promise.resolve(processVoice(job, progress))
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./voice.worker.ts', import.meta.url), { type: 'module' })
+    const close = () => {
+      signal?.removeEventListener('abort', abort)
+      worker.terminate()
+    }
+    function abort() {
+      close()
+      reject(new DOMException('已取消', 'AbortError'))
+    }
+    if (signal?.aborted) return abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    worker.onerror = (e) => {
+      close()
+      reject(new Error(e.message || '人声处理线程启动失败'))
+    }
+    worker.onmessage = ({ data }) => {
+      if (typeof data.progress === 'number') {
+        progress?.(data.progress)
+        return
+      }
+      close()
+      if (data.error) reject(new Error(data.error))
+      else resolve(data.result)
+    }
+    try {
+      worker.postMessage(
+        job,
+        job.samples.map((a) => a.buffer as ArrayBuffer),
+      )
+    } catch (e) {
+      close()
+      reject(e)
+    }
+  })
+}
+export async function prepareVoice(
+  voice: AudioBuffer,
+  m: MixSettings,
+  phrases: readonly PhraseSpan[],
+  notes: readonly RefNote[] = [],
+  signal?: AbortSignal,
+  progress?: (n: number) => void,
+) {
   if (!needsPrep(m)) return voice
-  const key = prepKey(m)
+  const key = prepKey(m, phrases, notes)
   const hit = cache.get(voice)?.get(key)
   if (hit) return hit
-  // Yield first so a spinner can show; the work itself is synchronous.
-  await new Promise((r) => setTimeout(r, 0))
-  const rate = voice.sampleRate
-  const channels: Float32Array[] = []
-  const stats = emptyStats()
-  for (let c = 0; c < voice.numberOfChannels; c++) {
-    let x: Float32Array = voice.getChannelData(c)
-    if (m.vocal.autoLevel.on) x = rideLevels(x, rate, phrases, m.vocal.autoLevel.strength, m.vocal.autoLevel.phraseDb).samples
-    if (m.vocal.tune.on) {
-      const t = m.vocal.tune
-      const byRef = t.scale === 'reference' && refNotes?.length
-      x = correctPitch(x, rate, {
-        amount: t.amount,
-        speedMs: t.speedMs,
-        stats,
-        ...(t.scale === 'key' ? { scale: scalePitchClasses(t.keyTonic, t.mode) } : {}),
-        ...(byRef ? { target: referenceTarget(refNotes, t.gaps), maxShift: t.range } : {}),
-      })
-    }
-    channels.push(x)
-  }
-  const ctx = new OfflineAudioContext(channels.length, Math.max(1, voice.length), rate)
-  const out = ctx.createBuffer(channels.length, Math.max(1, voice.length), rate)
-  channels.forEach((x, i) => out.copyToChannel(x as Float32Array<ArrayBuffer>, i))
-  let byKey = cache.get(voice)
-  if (!byKey) cache.set(voice, (byKey = new Map()))
-  byKey.set(key, out)
-  let st = statsCache.get(voice)
-  if (!st) statsCache.set(voice, (st = new Map()))
-  st.set(key, stats)
-  if (byKey.size > 6) byKey.delete(byKey.keys().next().value!)
+  const samples = Array.from({ length: voice.numberOfChannels }, (_, i) =>
+    voice.getChannelData(i).slice(),
+  )
+  const result = await execute(
+    {
+      samples,
+      rate: voice.sampleRate,
+      tune: m.vocal.tune,
+      level: m.vocal.autoLevel,
+      phrases,
+      notes,
+      tracks: analyses.get(voice),
+    },
+    signal,
+    progress,
+  )
+  const out = new AudioBuffer({
+    length: voice.length,
+    sampleRate: voice.sampleRate,
+    numberOfChannels: voice.numberOfChannels,
+  })
+  result.samples.forEach((x, i) => out.copyToChannel(x as Float32Array<ArrayBuffer>, i))
+  if (result.tracks.length) analyses.set(voice, result.tracks)
+  reports.set(out, result.report)
+  const versions = cache.get(voice) ?? new Map<string, AudioBuffer>()
+  versions.set(key, out)
+  const limit = Math.max(
+    1,
+    Math.min(4, Math.floor((96 * 1024 ** 2) / (voice.length * 4 * voice.numberOfChannels))),
+  )
+  while (versions.size > limit) versions.delete(versions.keys().next().value!)
+  cache.set(voice, versions)
   return out
 }

@@ -21,7 +21,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'practice', label: '跟唱' },
   { id: 'lyrics', label: '歌词' },
   { id: 'full', label: '完整版' },
-  { id: 'mix', label: '后期' },
+  { id: 'mix', label: '修音与后期' },
 ]
 
 /** 跟唱 2.0: one song with four tabs — sing along, lyrics, full version, post-production. */

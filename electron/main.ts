@@ -496,7 +496,7 @@ function createWindow(): void {
 async function saveBeforeUpgrade(){
  const dir=app.getPath('userData')
  const db=path.join(dir,'IndexedDB')
- const backup=path.join(dir,'backup-before-0.34')
+ const backup=path.join(dir,'backup-before-0.37')
  if(!existsSync(db)||existsSync(backup)) return true
  let stage=''
  try{

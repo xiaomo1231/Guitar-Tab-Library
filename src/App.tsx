@@ -1,3 +1,4 @@
+import {VocalPage} from './pages/VocalPage'
 import { BassPage } from './practice/BassPage'
 import { useEffect } from 'react'
 import {
@@ -120,6 +121,7 @@ const router = createBrowserRouter([
               { path: '/mixing', element: <MixingPage /> },
               { path: '/mixing/ear', element: <EarTrainingPage /> },
               { path: '/mixing/:lessonId', element: <MixLessonPage /> },
+              {path:'/vocal',element:<VocalPage/>},
               { path: '/sing', element: <SingListPage /> },
               { path: '/sing/:kind/:id', element: <SingPage /> },
               { path: '/guitar', element: <GuitarPage /> },

@@ -16,6 +16,7 @@ export interface Region {
 }
 
 export interface Pass {
+  voice?: AudioBuffer
   mix: MixSettings
   label: string
   /** The workspace wiring for this pass (modular mode). */
@@ -186,6 +187,7 @@ export class MixPlayer {
     offset: number,
     duration?: number,
     loop?: Region | null,
+    voice = this.voice,
   ): void {
     if (!this.voiceIn || !this.backingIn) return
     const make = (buffer: AudioBuffer, dest: AudioNode) => {
@@ -201,7 +203,7 @@ export class MixPlayer {
       else s.start(when, offset)
       this.sources.push(s)
     }
-    if (this.voice) make(this.voice, this.voiceIn)
+    if (voice) make(voice, this.voiceIn)
     this.backing.forEach((b, i) => make(b, this.graph?.stemGains[i] ?? this.backingIn!))
   }
 
@@ -303,7 +305,7 @@ export class MixPlayer {
         if (passGraph && this.graph && 'updateGraph' in this.graph)
           this.graph.updateGraph(passGraph, this.bpm)
         this.stopSources()
-        this.spawn(ctx, ctx.currentTime + 0.05, region.start, dur, null)
+        this.spawn(ctx, ctx.currentTime + 0.05, region.start, dur, null, pass.voice)
         await sleep((dur + 0.05 + GAP_SEC) * 1000)
       }
     } finally {

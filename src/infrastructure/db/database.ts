@@ -1,3 +1,4 @@
+import type {VocalProject} from '@/services/vocalProjects'
 import type { Entry as PracticeEntry } from '@/practice/plan'
 import Dexie, { type Table } from 'dexie'
 import type { PitchLog, PitchProgram } from '@/pitchcamp/types'
@@ -87,6 +88,7 @@ export class GrooveLabDB extends Dexie {
   scoreRecent!: Table<ScoreRecentRow, string>
   artistMerges!: Table<ArtistMergeRow, string>
   pitchProgram!: Table<PitchProgram, string>
+  vocalProjects!: Table<VocalProject,string>
   practiceAudio!: Table<{id:string;session:string;blob:Blob},string>
   practice!: Table<PracticeEntry,string>
   pitchLogs!: Table<PitchLog, string>
@@ -185,6 +187,7 @@ export class GrooveLabDB extends Dexie {
       pitchLogs: 'id, at',
     })
     this.version(15).stores({practice:'id,date,mode',practiceAudio:'id,session'})
+    this.version(16).stores({vocalProjects:'id,updated'})
   }
 }
 
@@ -243,6 +246,7 @@ export async function clearAllData(): Promise<void> {
       db.scoreRecent,
       db.artistMerges,
       db.pitchProgram,
+      db.vocalProjects,
       db.practiceAudio,
       db.practice,
       db.pitchLogs,
@@ -286,6 +290,7 @@ export async function clearAllData(): Promise<void> {
         db.scoreRecent.clear(),
         db.artistMerges.clear(),
         db.pitchProgram.clear(),
+        db.vocalProjects.clear(),
         db.practiceAudio.clear(),
         db.practice.clear(),
         db.pitchLogs.clear(),

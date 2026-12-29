@@ -47,6 +47,7 @@ export function SingListPage() {
         </p>
       </header>
 
+      <Link to="/vocal" className="block rounded-xl border border-border bg-card p-4 text-cyan">已有独立人声？直接进入人声修音 →</Link>
       <SingImportPanel />
 
       <section aria-label="我的跟唱歌曲" className="space-y-6">

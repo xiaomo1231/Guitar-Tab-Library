@@ -46,6 +46,11 @@ export interface TuneOptions {
   maxShift?: number
   /** Filled in with what was done (for a before / after summary). */
   stats?: TuneStats
+  track?: Track
+  tolerance?: number
+  edits?: readonly { startMs: number; endMs: number; cents: number | null }[]
+  shifts?: Float64Array
+  progress?: (fraction: number) => void
 }
 
 export interface TuneStats {
@@ -60,7 +65,13 @@ export interface TuneStats {
   centsAfter: number
 }
 
-export const emptyStats = (): TuneStats => ({ frames: 0, corrected: 0, skipped: 0, centsBefore: 0, centsAfter: 0 })
+export const emptyStats = (): TuneStats => ({
+  frames: 0,
+  corrected: 0,
+  skipped: 0,
+  centsBefore: 0,
+  centsAfter: 0,
+})
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11]
 const MINOR = [0, 2, 3, 5, 7, 8, 10]
@@ -96,7 +107,7 @@ function nearestAllowed(midi: number, allowed: boolean[]): number {
   return best
 }
 
-interface Track {
+export interface Track {
   /** Smoothed pitch per frame in MIDI, NaN when unvoiced. */
   midi: Float64Array
   /** Sample index (original rate) of each frame's centre. */
@@ -105,7 +116,11 @@ interface Track {
 }
 
 /** Step 1: voiced f0 track (MIDI), median-smoothed, short islands removed. */
-function trackPitch(x: Float32Array, sr: number): Track {
+export function trackPitch(
+  x: Float32Array,
+  sr: number,
+  progress?: (fraction: number) => void,
+): Track {
   const D = Math.max(1, Math.round(sr / 22050))
   const dsr = sr / D
   const dec = new Float32Array(Math.floor(x.length / D))
@@ -130,22 +145,31 @@ function trackPitch(x: Float32Array, sr: number): Track {
   }
   const floor = Math.max(1e-3, maxLevel * 0.01)
   for (let k = 0; k < count; k++) {
+    if (k % 300 === 0) progress?.(k / count)
     if (levels[k]! < floor) continue
     const start = Math.round((k * hop) / D)
-    const r = yin(dec.subarray(start, start + nd), { sampleRate: dsr, minFreq: MIN_HZ, maxFreq: MAX_HZ, threshold: 0.15 })
-    if (r.freq !== null && r.clarity >= 0.8 && Number.isFinite(r.freq)) raw[k] = 69 + 12 * Math.log2(r.freq / 440)
+    const r = yin(dec.subarray(start, start + nd), {
+      sampleRate: dsr,
+      minFreq: MIN_HZ,
+      maxFreq: MAX_HZ,
+      threshold: 0.15,
+    })
+    if (r.freq !== null && r.clarity >= 0.8 && Number.isFinite(r.freq))
+      raw[k] = 69 + 12 * Math.log2(r.freq / 440)
   }
   // 5-frame median over voiced neighbours.
   const midi = new Float64Array(count).fill(NaN)
   for (let k = 0; k < count; k++) {
     if (Number.isNaN(raw[k]!)) continue
     const nb: number[] = []
-    for (let j = k - 2; j <= k + 2; j++) if (j >= 0 && j < count && !Number.isNaN(raw[j]!)) nb.push(raw[j]!)
+    for (let j = k - 2; j <= k + 2; j++)
+      if (j >= 0 && j < count && !Number.isNaN(raw[j]!)) nb.push(raw[j]!)
     midi[k] = median(nb)
   }
   // Drop voiced islands shorter than MIN_ISLAND_S.
   const minFrames = Math.ceil((MIN_ISLAND_S * sr) / hop)
-  for (const [a, b] of runs(midi)) if (b - a + 1 < minFrames) for (let k = a; k <= b; k++) midi[k] = NaN
+  for (const [a, b] of runs(midi))
+    if (b - a + 1 < minFrames) for (let k = a; k <= b; k++) midi[k] = NaN
   return { midi, centre, hop }
 }
 
@@ -165,43 +189,88 @@ function runs(midi: Float64Array): Array<[number, number]> {
 }
 
 /** Step 2: per-frame shift in semitones for one run (frames a..b), smoothed. */
-function shiftCurve(midi: Float64Array, centre: Float64Array, a: number, b: number, hop: number, sr: number, opts: TuneOptions, allowed: boolean[]): Float64Array {
+function shiftCurve(
+  midi: Float64Array,
+  centre: Float64Array,
+  a: number,
+  b: number,
+  hop: number,
+  sr: number,
+  opts: TuneOptions,
+  allowed: boolean[],
+): Float64Array {
   const n = b - a + 1
   const half = Math.max(1, Math.round((CENTRE_S * sr) / hop / 2))
   const amount = Math.min(1, Math.max(0, opts.amount))
   const shift = new Float64Array(n)
+  const deltas = new Float64Array(n).fill(NaN)
+  const group = new Int32Array(n)
+  const centres = new Float64Array(n)
+  const edits = opts.edits ?? []
   for (let i = 0; i < n; i++) {
     const nb: number[] = []
     for (let j = Math.max(0, i - half); j <= Math.min(n - 1, i + half); j++) nb.push(midi[a + j]!)
-    const c = median(nb)
+    const c = (centres[i] = median(nb))
+    const ms = (centre[a + i]! / sr) * 1000
     const max = opts.maxShift ?? MAX_SHIFT_SEMITONES
-    const target = opts.target ? opts.target((centre[a + i]! / sr) * 1000, c) : nearestAllowed(c, allowed)
+    const target = opts.target ? opts.target(ms, c) : nearestAllowed(c, allowed)
     const st = opts.stats
     if (st) st.frames++
-    if (target === null || Math.abs(target - c) > max + 1e-9) {
-      shift[i] = 0
+    let editIndex = -1
+    for (let j = edits.length - 1; j >= 0; j--)
+      if (ms >= edits[j]!.startMs && ms < edits[j]!.endMs) {
+        editIndex = j
+        break
+      }
+    const edit = edits[editIndex]
+    group[i] = editIndex + 1
+    if (edit) {
+      if (edit.cents !== null) shift[i] = edit.cents / 100
       if (st) st.skipped++
       continue
     }
-    const s = amount * (target - c)
-    shift[i] = Math.max(-max, Math.min(max, s))
-    if (st) {
-      st.corrected++
-      st.centsBefore += Math.abs(target - c) * 100
-      st.centsAfter += Math.abs(target - c - shift[i]!) * 100
+    if (
+      target === null ||
+      !Number.isFinite(target) ||
+      Math.abs(target - c) > max + 1e-9 ||
+      Math.abs(target - c) * 100 < (opts.tolerance ?? 0)
+    ) {
+      if (st) st.skipped++
+      group[i] = -1
+      continue
     }
+    deltas[i] = target - c
+    shift[i] = amount * deltas[i]!
   }
-  if (opts.speedMs > 0) {
-    // Zero-phase one-pole (forward then backward), starting from the run's own ends.
-    const g = Math.exp(-hop / ((opts.speedMs / 1000) * sr))
-    for (let i = 1; i < n; i++) shift[i] = g * shift[i - 1]! + (1 - g) * shift[i]!
-    for (let i = n - 2; i >= 0; i--) shift[i] = g * shift[i + 1]! + (1 - g) * shift[i]!
+  // Smoothing must not migrate through protected or manually shifted intervals.
+  const g = opts.speedMs > 0 ? Math.exp(-hop / (opts.speedMs * 0.001 * sr)) : 0
+  const smooth = (i: number, j: number) => {
+    if (group[i] !== 0 || group[j] !== 0) return
+    const weight = Math.abs(centres[i]! - centres[j]!) > 0.48 ? 0.2 * g : g
+    shift[i] = weight * shift[j]! + (1 - weight) * shift[i]!
+  }
+  for (let i = 1; i < n; i++) smooth(i, i - 1)
+  for (let i = n - 2; i >= 0; i--) smooth(i, i + 1)
+  for (let i = 0; i < n; i++) {
+    if (opts.shifts) opts.shifts[a + i] = shift[i]!
+    const st = opts.stats
+    if (st && Number.isFinite(deltas[i])) {
+      st.corrected++
+      st.centsBefore += Math.abs(deltas[i]!) * 100
+      st.centsAfter += Math.abs(deltas[i]! - shift[i]!) * 100
+    }
   }
   return shift
 }
 
 /** Linear interpolation of per-frame values at sample time t (clamped to the run). */
-function frameInterp(values: Float64Array, centre: Float64Array, a: number, t: number, hop: number): number {
+function frameInterp(
+  values: Float64Array,
+  centre: Float64Array,
+  a: number,
+  t: number,
+  hop: number,
+): number {
   const n = values.length
   const pos = (t - centre[a]!) / hop
   if (pos <= 0) return values[0]!
@@ -223,24 +292,31 @@ function argMax(x: Float32Array, lo: number, hi: number): number {
 /**
  * Gently pull a recorded monophonic voice toward the nearest allowed semitone.
  * Returns a new buffer of the same length; unvoiced parts are copied through
- * and `amount = 0` returns an exact copy. Experimental and offline.
+ * and zero automatic strength leaves only explicit edits.
  */
-export function correctPitch(samples: Float32Array, sampleRate: number, opts: TuneOptions): Float32Array {
+export function correctPitch(
+  samples: Float32Array,
+  sampleRate: number,
+  opts: TuneOptions,
+): Float32Array {
   const out = Float32Array.from(samples)
-  if (!(opts.amount > 0) || samples.length === 0 || !(sampleRate > 0)) return out
+  if ((!(opts.amount > 0) && !opts.edits?.length) || samples.length === 0 || !(sampleRate > 0))
+    return out
   const allowed = new Array<boolean>(12).fill(opts.scale === undefined || opts.scale.length === 0)
   for (const pc of opts.scale ?? []) allowed[((Math.round(pc) % 12) + 12) % 12] = true
 
-  const { midi, centre, hop } = trackPitch(samples, sampleRate)
+  const { midi, centre, hop } = opts.track ?? trackPitch(samples, sampleRate)
   const x = samples
   const len = x.length
   const fadeLen = Math.max(1, Math.round(FADE_S * sampleRate))
 
   for (const [a, b] of runs(midi)) {
+    opts.progress?.(a / midi.length)
     const shift = shiftCurve(midi, centre, a, b, hop, sampleRate, opts, allowed)
     if (shift.every((s) => Math.abs(s) < 1e-6)) continue
     const pitch = midi.slice(a, b + 1)
-    const periodAt = (t: number): number => sampleRate / (440 * 2 ** ((frameInterp(pitch, centre, a, t, hop) - 69) / 12))
+    const periodAt = (t: number): number =>
+      sampleRate / (440 * 2 ** ((frameInterp(pitch, centre, a, t, hop) - 69) / 12))
     const ratioAt = (t: number): number => 2 ** (frameInterp(shift, centre, a, t, hop) / 12)
 
     const s0 = Math.max(0, Math.floor(centre[a]! - hop / 2))
@@ -267,7 +343,7 @@ export function correctPitch(samples: Float32Array, sampleRate: number, opts: Tu
     const y = new Float64Array(hi - lo)
     const w = new Float64Array(hi - lo)
     let k = 0
-    for (let ts = s0; ts <= e0 + periodAt(e0); ) {
+    for (let ts = s0; ts <= e0 + periodAt(e0);) {
       while (k + 1 < marks.length && Math.abs(marks[k + 1]! - ts) <= Math.abs(marks[k]! - ts)) k++
       const am = marks[k]!
       const L = periodAt(am)
@@ -286,6 +362,11 @@ export function correctPitch(samples: Float32Array, sampleRate: number, opts: Tu
       ts += periodAt(ts) / ratioAt(ts)
     }
 
+    // Long zero-shift spans must retain the source exactly, including its phase.
+    const wet = new Float64Array(shift.length)
+    for (let j = 0; j < shift.length; j++) wet[j] = Math.abs(shift[j]!) > 1e-6 ? 1 : 0
+    for (let j = 1; j < wet.length; j++) wet[j] = Math.min(wet[j]!, wet[j - 1]! + 0.4)
+    for (let j = wet.length - 2; j >= 0; j--) wet[j] = Math.min(wet[j]!, wet[j + 1]! + 0.4)
     // Mix into the output with cross-fades inside the run boundaries.
     const span = e0 - s0 + 1
     const fade = Math.max(1, Math.min(fadeLen, Math.floor(span / 2)))
@@ -293,7 +374,9 @@ export function correctPitch(samples: Float32Array, sampleRate: number, opts: Tu
       const wi = w[i - lo]!
       if (wi < 0.1) continue
       const edge = Math.min(i - s0, e0 - i)
-      const mix = edge >= fade ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * edge) / fade)
+      const mix =
+        frameInterp(wet, centre, a, i, hop) *
+        (edge >= fade ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * edge) / fade))
       out[i] = (1 - mix) * x[i]! + mix * (y[i - lo]! / wi)
     }
   }

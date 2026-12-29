@@ -43,6 +43,7 @@ const MAIN = [
   { to: '/guitar', label: '吉他工坊', icon: Guitar },
   { to: '/camp', label: '听练训练营', icon: Activity },
   { to: '/growth', label: '成长记录', icon: ChartNoAxesCombined },
+  { to: '/vocal', label:'人声修音',icon:Mic },
   { to: '/tuner', label: '调音器与音域', icon: SlidersHorizontal },
   { to: '/settings', label: '设置', icon: Settings },
 ]

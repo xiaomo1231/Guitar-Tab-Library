@@ -7,7 +7,9 @@ import { AutoMixPanel } from './AutoMixPanel'
 import { toast } from '@/features/toast/toastStore'
 import { encodeWav } from '@/export/wav'
 import { encodeMp3 } from '@/export/mp3'
-import { prepareVoice, needsPrep, prepStats } from '@/audio/fx/voicePrep'
+import { prepareVoice } from '@/audio/fx/voicePrep'
+import { usePrepared } from './usePrepared'
+import { PitchStudio } from './PitchStudio'
 import type { RefNote } from '@/songs/singAlong'
 import { SingService } from '@/services/singService'
 import { Button, Slider } from '@/shared/ui'
@@ -28,7 +30,6 @@ import {
   SpectrumView,
   StemLevels,
   SuggestionsPanel,
-  TuneControls,
   UserPresets,
   Snapshots,
   type Snapshot,
@@ -48,6 +49,8 @@ import {
 } from './mixUtils'
 
 export interface MixDeskProps {
+  compact?: boolean
+  locked?: boolean
   voice: AudioBuffer | null
   backing: AudioBuffer[]
   /** Stem names of the backing buffers (per-stem levels). */
@@ -157,23 +160,16 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
   // The working copy: values clamped and EQ fitted to four bands, the same as what the audio chain reads.
   const mix = useMemo(() => fitMix(props.mix), [props.mix])
   // The voice after level riding / pitch correction (computed off the chain, cached).
-  const [voice, setVoice] = useState<AudioBuffer | null>(rawVoice)
-  const [prepping, setPrepping] = useState(false)
-  useEffect(() => {
-    if (!rawVoice || !needsPrep(mix)) {
-      setVoice(rawVoice)
-      return
-    }
-    let dead = false
-    setPrepping(true)
-    void prepareVoice(rawVoice, mix, phrases, props.refNotes)
-      .then((v) => !dead && setVoice(v))
-      .finally(() => !dead && setPrepping(false))
-    return () => {
-      dead = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawVoice, phrases, mix.vocal.autoLevel, mix.vocal.tune, props.refNotes])
+  const {
+    voice,
+    prepping,
+    progress,
+    error: prepError,
+    retry,
+  } = usePrepared(rawVoice, mix, phrases, props.refNotes)
+  const [bypass, setBypass] = useState(false)
+  const [advanced, expand] = useState(!props.compact)
+  useEffect(() => setBypass(false), [rawVoice, prepping])
   const total = useMemo(
     () => Math.max(voice?.duration ?? 0, ...backing.map((b) => b.duration), 0),
     [voice, backing],
@@ -200,8 +196,8 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
 
   // Keep the audio graph in step with the props.
   useEffect(() => {
-    player.setBuffers(voice, backing, backingNames)
-  }, [player, voice, backing, backingNames])
+    player.setBuffers(bypass ? rawVoice : voice, backing, backingNames)
+  }, [player, voice, rawVoice, bypass, backing, backingNames])
   useEffect(() => {
     setPos(0)
     setRange(null)
@@ -240,8 +236,8 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
     } catch {
       seen = true
     }
-    if (!seen) setGuideStep(0)
-  }, [])
+    if (!seen && !props.compact) setGuideStep(0)
+  }, [props.compact])
   useEffect(() => {
     if (guideStep === null) {
       setSpotlight(null)
@@ -282,7 +278,11 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
     apply({ ...mix, master: { ...mix.master, ...p } })
 
   // Presets are compared and applied with the current engine: 音色 is a separate choice from the preset.
-  const withEngine = (s: MixSettings): MixSettings => ({ ...s, engine: mix.engine })
+  const withEngine = (s: MixSettings): MixSettings => ({
+    ...s,
+    engine: mix.engine,
+    vocal: { ...s.vocal, tune: mix.vocal.tune, autoLevel: mix.vocal.autoLevel },
+  })
   // 新音色 ignores some knobs (see mixing/airwindows/mapping.ts): kept editable, drawn fainter.
   const aw = mix.engine === 'airwindows'
   const activePreset = PRESETS.find(([, p]) => mixEqual(mix, fitMix(withEngine(p.settings))))?.[1]
@@ -304,13 +304,21 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
     }
   }
 
-  const onPlay = () => startAt(pos >= total - 0.05 ? 0 : pos)
+  const onPlay = () =>
+    startAt(
+      loopOn && range && (pos < range.start || pos >= range.end)
+        ? range.start
+        : pos >= total - 0.05
+          ? 0
+          : pos,
+    )
   const onPause = () => {
     player.pause()
     setPos(player.position())
     setPlaying(false)
   }
   const onStop = () => {
+    setListen(null)
     player.stop()
     setPos(0)
     setPlaying(false)
@@ -350,13 +358,22 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
   // ---- audition (「听听看」) -----------------------------------------------
 
   const audition = async (id: AnyModuleId, label: string) => {
-    if (total <= 0) return
-    const region = previewRegion(total, range, AUDITION_MAX_SEC)
+    if (total <= 0 || prepping || prepError) return
+    const region = previewRegion(
+      total,
+      range ?? { start: pos >= total - 0.1 ? 0 : pos, end: total },
+      AUDITION_MAX_SEC,
+    )
     const passes = [
       { mix: bypassModule(mix, id), label: `不加${label}` },
       { mix, label: `加上${label}` },
     ]
     try {
+      if (id === 'autoLevel' && rawVoice) {
+        const off = await prepareVoice(rawVoice, passes[0]!.mix, phrases, props.refNotes)
+        Object.assign(passes[0]!, { voice: off })
+        Object.assign(passes[1]!, { voice })
+      }
       await player.playPasses(region, passes, (i) => setListen({ id, label: passes[i]!.label }))
     } catch (err) {
       notifyError('试听失败', err)
@@ -499,20 +516,59 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
   const v = mix.vocal
   const bands = v.eq.bands
   const guide = guideStep !== null ? GUIDE_STEPS[guideStep] : undefined
-  const canExport = voice !== null
+  const canExport = voice !== null && !prepping && !prepError
+  const comparePitch = async () => {
+    if (!rawVoice || !voice || !canExport) return
+    if (listen) {
+      player.cancelPasses()
+      setListen(null)
+      return
+    }
+    const start =
+      pos >= rawVoice.duration - 0.1 || pos === 0
+        ? Math.max(0, ((phrases[0]?.startMs ?? 0) - 320) / 1000)
+        : pos
+    const part = previewRegion(
+      rawVoice.duration,
+      range && range.start < rawVoice.duration ? range : { start, end: rawVoice.duration },
+      15,
+    )
+    try {
+      await player.playPasses(
+        part,
+        [
+          { mix, voice: rawVoice, label: 'A' },
+          { mix, voice, label: 'B' },
+        ],
+        (i) => setListen({ id: 'tune', label: i ? 'B · 修后，点击停止' : 'A · 原声，点击停止' }),
+      )
+    } catch (e) {
+      notifyError('对比失败', e)
+    } finally {
+      setListen(null)
+    }
+  }
 
   return (
-    <div className="space-y-5">
+    <fieldset disabled={props.locked} className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-foreground">后期工作台</h2>
           <p className="text-xs text-muted-foreground">
-            人声先经过「效果顺序」里的插入效果，再送去混响 /
-            延迟，最后和伴奏一起进入母线。每个效果下面都有对应的后期课堂链接。
+            {props.compact
+              ? '先对比修音，再一键混音。确认后导出 WAV 或 MP3。'
+              : '人声先修音与平衡，再进入均衡、压缩和空间效果，最后与伴奏一起输出。'}
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => setGuideStep(0)}>
-          重看引导
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            expand(true)
+            setGuideStep(0)
+          }}
+        >
+          {props.compact ? '高级调音引导' : '重看引导'}
         </Button>
       </div>
 
@@ -531,7 +587,10 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
               暂停
             </Button>
           ) : (
-            <Button onClick={onPlay} disabled={total <= 0 || busy !== null}>
+            <Button
+              onClick={onPlay}
+              disabled={total <= 0 || busy !== null || prepping || !!prepError}
+            >
               <Play />
               播放
             </Button>
@@ -597,6 +656,37 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
         </div>
       </section>
 
+      {rawVoice && voice && (
+        <PitchStudio
+          key={songKey}
+          source={rawVoice}
+          voice={voice}
+          mix={mix}
+          apply={apply}
+          notes={props.refNotes}
+          progress={progress}
+          loading={prepping}
+          error={prepError}
+          retry={retry}
+          pos={shownPos}
+          seek={onSeek}
+          range={range}
+          select={(r) => {
+            setRange(r)
+            if (r) {
+              setPos(r.start)
+              void player.seek(r.start, loopRegion(loopOn, r))
+            }
+          }}
+          bypass={bypass}
+          toggle={() => setBypass(!bypass)}
+          title={safeName(title)}
+          download={downloadBlob}
+          compare={() => void comparePitch()}
+          listen={listen?.id === 'tune' ? listen.label : undefined}
+          disabled={!canExport || !!busy}
+        />
+      )}
       {props.onMode && (
         <section className="flex flex-wrap items-center gap-3 rounded-3xl border border-border/80 bg-card p-4">
           <div
@@ -668,6 +758,7 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
       </section>
 
       <AutoMixPanel
+        disabled={prepping || !!prepError || !!busy}
         voice={voice}
         backing={backing}
         backingNames={backingNames}
@@ -686,858 +777,852 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
         modular={modular}
       />
 
-      {modular ? (
-        <>
-          <ModularWorkspace
-            graph={props.graph!}
-            onGraph={(g) => props.onGraph?.(g)}
-            mix={mix}
-            onMix={apply}
-            player={player}
-            playing={playing}
-            backingNames={backingNames}
-          />
-          <section className="grid gap-5 rounded-3xl border border-border/80 bg-card p-5 lg:grid-cols-[1fr_220px]">
-            <div className="space-y-3">
+      {props.compact && (
+        <Button variant="outline" onClick={() => expand(!advanced)}>
+          {advanced ? '收起高级调音' : '展开高级调音 · 均衡、压缩、混响与母带'}
+        </Button>
+      )}
+      {advanced &&
+        (modular ? (
+          <>
+            <ModularWorkspace
+              graph={props.graph!}
+              onGraph={(g) => props.onGraph?.(g)}
+              mix={mix}
+              onMix={apply}
+              player={player}
+              playing={playing}
+              backingNames={backingNames}
+            />
+            <section className="grid gap-5 rounded-3xl border border-border/80 bg-card p-5 lg:grid-cols-[1fr_220px]">
+              <div className="space-y-3">
+                <SpectrumView getMeters={getMeters} live={playing} />
+                <LoudnessReadout getMeters={getMeters} live={playing} />
+              </div>
+              <Meters getMeters={getMeters} getReduction={getReduction} />
+            </section>
+            {prepping && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="size-4 animate-spin" /> 正在处理人声（逐句音量平衡 / 音高修正）…
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            {/* Presets */}
+            <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-5">
+              <h3 className="text-sm font-semibold text-foreground">一键预设</h3>
+              <div className="flex flex-wrap gap-2">
+                {PRESETS.map(([id, p]) => {
+                  const active = mixEqual(mix, fitMix(withEngine(p.settings)))
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      title={p.description}
+                      aria-pressed={active}
+                      onClick={() => apply(withEngine(cloneMix(p.settings)))}
+                      className={`focus-ring rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                        active
+                          ? 'border-primary-strong bg-primary-strong text-primary-foreground'
+                          : 'border-border/80 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {activePreset
+                  ? activePreset.description
+                  : '当前是自定义设置；点一个预设可以回到它的起点。'}
+              </p>
+              <UserPresets mix={mix} onMix={apply} />
+              {props.onSnapshots && (
+                <Snapshots
+                  snapshots={props.snapshots ?? []}
+                  mix={mix}
+                  onMix={apply}
+                  onChange={props.onSnapshots}
+                />
+              )}
+            </section>
+
+            {/* Curve and meters */}
+            <section className="grid gap-5 rounded-3xl border border-border/80 bg-card p-5 lg:grid-cols-[1fr_220px]">
+              <EqCurve
+                vocal={v}
+                analyser={player.meters()?.voice ?? null}
+                live={playing}
+                onBandsChange={(next) => vocal({ eq: { ...v.eq, bands: next } })}
+              />
+              <Meters getMeters={getMeters} getReduction={getReduction} />
+            </section>
+            <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-5">
               <SpectrumView getMeters={getMeters} live={playing} />
               <LoudnessReadout getMeters={getMeters} live={playing} />
-            </div>
-            <Meters getMeters={getMeters} getReduction={getReduction} />
-          </section>
-          {prepping && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-              <Loader2 className="size-4 animate-spin" /> 正在处理人声（逐句音量平衡 / 音高修正）…
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          {/* Presets */}
-          <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-5">
-            <h3 className="text-sm font-semibold text-foreground">一键预设</h3>
-            <div className="flex flex-wrap gap-2">
-              {PRESETS.map(([id, p]) => {
-                const active = mixEqual(mix, fitMix(withEngine(p.settings)))
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    title={p.description}
-                    aria-pressed={active}
-                    onClick={() => apply(withEngine(cloneMix(p.settings)))}
-                    className={`focus-ring rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                      active
-                        ? 'border-primary-strong bg-primary-strong text-primary-foreground'
-                        : 'border-border/80 text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                )
-              })}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {activePreset
-                ? activePreset.description
-                : '当前是自定义设置；点一个预设可以回到它的起点。'}
-            </p>
-            <UserPresets mix={mix} onMix={apply} />
-            {props.onSnapshots && (
-              <Snapshots
-                snapshots={props.snapshots ?? []}
-                mix={mix}
-                onMix={apply}
-                onChange={props.onSnapshots}
-              />
-            )}
-          </section>
-
-          {/* Curve and meters */}
-          <section className="grid gap-5 rounded-3xl border border-border/80 bg-card p-5 lg:grid-cols-[1fr_220px]">
-            <EqCurve
-              vocal={v}
-              analyser={player.meters()?.voice ?? null}
-              live={playing}
-              onBandsChange={(next) => vocal({ eq: { ...v.eq, bands: next } })}
-            />
-            <Meters getMeters={getMeters} getReduction={getReduction} />
-          </section>
-          <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-5">
-            <SpectrumView getMeters={getMeters} live={playing} />
-            <LoudnessReadout getMeters={getMeters} live={playing} />
-          </section>
-          {prepping && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-              <Loader2 className="size-4 animate-spin" /> 正在处理人声（逐句音量平衡 / 音高修正）…
-            </p>
-          )}
-
-          {/* Module chain */}
-          <div className="space-y-3">
-            <ModulePanel
-              {...panelProps('order')}
-              title="效果顺序"
-              summary={
-                v.order.filter((id) => (id === 'lowCut' ? v.lowCut.on : v[id].on)).length +
-                ' 个打开'
-              }
-              on={null}
-            >
-              <OrderEditor mix={mix} onMix={apply} />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'gate',
-                '噪声门',
-                v.gate.on,
-                (on) => setVocal('gate', { on }),
-                `${formatDb(v.gate.thresholdDb)} 以下压低 ${v.gate.rangeDb} dB`,
-              )}
-            >
-              <Controls
-                paths={['vocal.gate.thresholdDb', 'vocal.gate.rangeDb', 'vocal.gate.releaseMs']}
-                mix={mix}
-                onMix={apply}
-                cols={3}
-              />
-              <p className="text-xs text-muted-foreground">
-                句子之间的底噪、呼吸、耳机漏音会被压低；阈值要比最轻的唱声低，否则字尾会被切掉。
+            </section>
+            {prepping && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                <Loader2 className="size-4 animate-spin" /> 正在处理人声（逐句音量平衡 / 音高修正）…
               </p>
-              {listenButton('gate', '噪声门')}
-              <LearnLinks module="gate" />
-            </ModulePanel>
-            <ModulePanel
-              {...panelProps('lowcut', 'lowcut')}
-              title="低切"
-              summary={v.lowCut.on ? formatHz(v.lowCut.freq) : '已关闭'}
-              on={v.lowCut.on}
-              onToggle={(on) => vocal({ lowCut: { ...v.lowCut, on } })}
-            >
-              <NumField
-                label="截止频率"
-                value={v.lowCut.freq}
-                min={40}
-                max={300}
-                step={1}
-                unit="Hz"
-                log
-                digits={0}
-                disabled={!v.lowCut.on}
-                onChange={(freq) => vocal({ lowCut: { ...v.lowCut, freq } })}
-              />
-            </ModulePanel>
+            )}
 
-            <ModulePanel
-              {...panelProps('eq', 'eq')}
-              title="均衡（EQ）"
-              summary={`4 段 · ${bands.map((b) => (b.gainDb > 0 ? '+' : '') + Math.round(b.gainDb * 10) / 10).join(' / ')} dB`}
-              on={v.eq.on}
-              onToggle={(on) => vocal({ eq: { ...v.eq, on } })}
-            >
-              {bands.map((b, i) => (
-                <div
-                  key={i}
-                  className="grid gap-3 rounded-xl bg-muted/30 p-3 sm:grid-cols-[auto_1fr]"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-foreground">第 {i + 1} 段</span>
-                    <select
-                      aria-label={`第 ${i + 1} 段类型`}
-                      value={b.type}
-                      onChange={(e) => setBand(i, { type: e.target.value as EqBandType })}
-                      className={selectClass}
-                    >
-                      <option value="lowshelf">低架</option>
-                      <option value="peaking">峰值</option>
-                      <option value="highshelf">高架</option>
-                    </select>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <NumField
-                      label="频率"
-                      value={b.freq}
-                      min={20}
-                      max={20000}
-                      step={1}
-                      unit="Hz"
-                      log
-                      digits={0}
-                      disabled={!v.eq.on}
-                      onChange={(freq) => setBand(i, { freq })}
-                    />
-                    <NumField
-                      label="增益"
-                      value={b.gainDb}
-                      min={-15}
-                      max={15}
-                      step={0.1}
-                      unit="dB"
-                      disabled={!v.eq.on}
-                      onChange={(gainDb) => setBand(i, { gainDb })}
-                    />
-                    <NumField
-                      label="Q（越大越窄）"
-                      value={b.q}
-                      min={0.1}
-                      max={10}
-                      step={0.1}
-                      unit=""
-                      log
-                      digits={2}
-                      disabled={!v.eq.on}
-                      onChange={(q) => setBand(i, { q })}
-                    />
-                  </div>
-                </div>
-              ))}
-            </ModulePanel>
+            {/* Module chain */}
+            <div className="space-y-3">
+              <ModulePanel
+                {...panelProps('order')}
+                title="效果顺序"
+                summary={
+                  v.order.filter((id) => (id === 'lowCut' ? v.lowCut.on : v[id].on)).length +
+                  ' 个打开'
+                }
+                on={null}
+              >
+                <OrderEditor mix={mix} onMix={apply} />
+              </ModulePanel>
 
-            <ModulePanel
-              {...panelProps('comp', 'comp')}
-              title="压缩"
-              summary={v.comp.on ? `${formatDb(v.comp.thresholdDb)} · ${v.comp.ratio}:1` : '已关闭'}
-              on={v.comp.on}
-              onToggle={(on) => vocal({ comp: { ...v.comp, on } })}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <NumField
-                  label="阈值"
-                  value={v.comp.thresholdDb}
-                  min={-60}
-                  max={0}
-                  step={0.5}
-                  unit="dB"
-                  disabled={!v.comp.on}
-                  onChange={(thresholdDb) => vocal({ comp: { ...v.comp, thresholdDb } })}
+              <ModulePanel
+                {...extraPanel(
+                  'gate',
+                  '噪声门',
+                  v.gate.on,
+                  (on) => setVocal('gate', { on }),
+                  `${formatDb(v.gate.thresholdDb)} 以下压低 ${v.gate.rangeDb} dB`,
+                )}
+              >
+                <Controls
+                  paths={['vocal.gate.thresholdDb', 'vocal.gate.rangeDb', 'vocal.gate.releaseMs']}
+                  mix={mix}
+                  onMix={apply}
+                  cols={3}
                 />
-                <NumField
-                  label="比率"
-                  value={v.comp.ratio}
-                  min={1}
-                  max={20}
-                  step={0.5}
-                  unit=":1"
-                  digits={1}
-                  disabled={!v.comp.on}
-                  onChange={(ratio) => vocal({ comp: { ...v.comp, ratio } })}
-                />
-                <div className={aw ? 'opacity-60' : undefined}>
-                  <NumField
-                    label="启动时间"
-                    value={v.comp.attackMs}
-                    min={0.1}
-                    max={200}
-                    step={0.1}
-                    unit="ms"
-                    log
-                    digits={1}
-                    disabled={!v.comp.on}
-                    onChange={(attackMs) => vocal({ comp: { ...v.comp, attackMs } })}
-                  />
-                </div>
-                <NumField
-                  label="释放时间"
-                  value={v.comp.releaseMs}
-                  min={10}
-                  max={2000}
-                  step={1}
-                  unit="ms"
-                  log
-                  digits={0}
-                  disabled={!v.comp.on}
-                  onChange={(releaseMs) => vocal({ comp: { ...v.comp, releaseMs } })}
-                />
-                <NumField
-                  label="补偿增益"
-                  value={v.comp.makeupDb}
-                  min={0}
-                  max={24}
-                  step={0.5}
-                  unit="dB"
-                  disabled={!v.comp.on}
-                  onChange={(makeupDb) => vocal({ comp: { ...v.comp, makeupDb } })}
-                />
-              </div>
-              {aw && (
                 <p className="text-xs text-muted-foreground">
-                  新音色的压缩器会按音乐自动决定起音，「起音」只在经典音色下起作用。
+                  句子之间的底噪、呼吸、耳机漏音会被压低；阈值要比最轻的唱声低，否则字尾会被切掉。
                 </p>
-              )}
-            </ModulePanel>
-
-            <ModulePanel
-              {...panelProps('deess', 'deess')}
-              title="齿音消除"
-              summary={v.deEss.on ? formatHz(v.deEss.freq) : '已关闭'}
-              on={v.deEss.on}
-              onToggle={(on) => vocal({ deEss: { ...v.deEss, on } })}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
+                {listenButton('gate', '噪声门')}
+                <LearnLinks module="gate" />
+              </ModulePanel>
+              <ModulePanel
+                {...panelProps('lowcut', 'lowcut')}
+                title="低切"
+                summary={v.lowCut.on ? formatHz(v.lowCut.freq) : '已关闭'}
+                on={v.lowCut.on}
+                onToggle={(on) => vocal({ lowCut: { ...v.lowCut, on } })}
+              >
                 <NumField
-                  label="频率"
-                  value={v.deEss.freq}
-                  min={3000}
-                  max={12000}
-                  step={10}
+                  label="截止频率"
+                  value={v.lowCut.freq}
+                  min={40}
+                  max={300}
+                  step={1}
                   unit="Hz"
                   log
                   digits={0}
-                  disabled={!v.deEss.on}
-                  onChange={(freq) => vocal({ deEss: { ...v.deEss, freq } })}
+                  disabled={!v.lowCut.on}
+                  onChange={(freq) => vocal({ lowCut: { ...v.lowCut, freq } })}
                 />
-                <NumField
-                  label="强度"
-                  value={v.deEss.amountDb}
-                  min={0}
-                  max={12}
-                  step={0.5}
-                  unit="dB"
-                  disabled={!v.deEss.on}
-                  onChange={(amountDb) => vocal({ deEss: { ...v.deEss, amountDb } })}
-                />
-                <div className={aw ? 'opacity-60' : undefined}>
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('eq', 'eq')}
+                title="均衡（EQ）"
+                summary={`4 段 · ${bands.map((b) => (b.gainDb > 0 ? '+' : '') + Math.round(b.gainDb * 10) / 10).join(' / ')} dB`}
+                on={v.eq.on}
+                onToggle={(on) => vocal({ eq: { ...v.eq, on } })}
+              >
+                {bands.map((b, i) => (
+                  <div
+                    key={i}
+                    className="grid gap-3 rounded-xl bg-muted/30 p-3 sm:grid-cols-[auto_1fr]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-foreground">第 {i + 1} 段</span>
+                      <select
+                        aria-label={`第 ${i + 1} 段类型`}
+                        value={b.type}
+                        onChange={(e) => setBand(i, { type: e.target.value as EqBandType })}
+                        className={selectClass}
+                      >
+                        <option value="lowshelf">低架</option>
+                        <option value="peaking">峰值</option>
+                        <option value="highshelf">高架</option>
+                      </select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <NumField
+                        label="频率"
+                        value={b.freq}
+                        min={20}
+                        max={20000}
+                        step={1}
+                        unit="Hz"
+                        log
+                        digits={0}
+                        disabled={!v.eq.on}
+                        onChange={(freq) => setBand(i, { freq })}
+                      />
+                      <NumField
+                        label="增益"
+                        value={b.gainDb}
+                        min={-15}
+                        max={15}
+                        step={0.1}
+                        unit="dB"
+                        disabled={!v.eq.on}
+                        onChange={(gainDb) => setBand(i, { gainDb })}
+                      />
+                      <NumField
+                        label="Q（越大越窄）"
+                        value={b.q}
+                        min={0.1}
+                        max={10}
+                        step={0.1}
+                        unit=""
+                        log
+                        digits={2}
+                        disabled={!v.eq.on}
+                        onChange={(q) => setBand(i, { q })}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('comp', 'comp')}
+                title="压缩"
+                summary={
+                  v.comp.on ? `${formatDb(v.comp.thresholdDb)} · ${v.comp.ratio}:1` : '已关闭'
+                }
+                on={v.comp.on}
+                onToggle={(on) => vocal({ comp: { ...v.comp, on } })}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
                   <NumField
-                    label="阈值（齿音超过它才压）"
-                    value={v.deEss.thresholdDb}
+                    label="阈值"
+                    value={v.comp.thresholdDb}
                     min={-60}
                     max={0}
                     step={0.5}
                     unit="dB"
-                    disabled={!v.deEss.on}
-                    onChange={(thresholdDb) => vocal({ deEss: { ...v.deEss, thresholdDb } })}
+                    disabled={!v.comp.on}
+                    onChange={(thresholdDb) => vocal({ comp: { ...v.comp, thresholdDb } })}
                   />
-                </div>
-              </div>
-              {aw && (
-                <p className="text-xs text-muted-foreground">
-                  新音色的齿音消除会自己找齿音，「阈值」只在经典音色下起作用。
-                </p>
-              )}
-              <LearnLinks module="deess" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'dynEq',
-                '动态 EQ',
-                v.dynEq.on,
-                (on) => setVocal('dynEq', { on }),
-                `${formatHz(v.dynEq.freq)} 最多 −${v.dynEq.maxCutDb} dB`,
-              )}
-            >
-              <Controls
-                paths={[
-                  'vocal.dynEq.freq',
-                  'vocal.dynEq.q',
-                  'vocal.dynEq.thresholdDb',
-                  'vocal.dynEq.ratio',
-                  'vocal.dynEq.maxCutDb',
-                ]}
-                mix={mix}
-                onMix={apply}
-                cols={3}
-              />
-              <p className="text-xs text-muted-foreground">
-                只在某个频段"冒出来"的时候才衰减它（比如低音时的轰、高音时的刺），平时不动。
-              </p>
-              {listenButton('dynEq', '动态 EQ')}
-              <LearnLinks module="dynEq" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'comp2',
-                '第二级压缩',
-                v.comp2.on,
-                (on) => setVocal('comp2', { on }),
-                `${formatDb(v.comp2.thresholdDb)} · ${v.comp2.ratio}:1`,
-              )}
-            >
-              <Knobs
-                paths={[
-                  'vocal.comp2.thresholdDb',
-                  'vocal.comp2.ratio',
-                  'vocal.comp2.attackMs',
-                  'vocal.comp2.releaseMs',
-                  'vocal.comp2.makeupDb',
-                ]}
-                faded={aw ? ['vocal.comp2.attackMs', 'vocal.comp2.releaseMs'] : []}
-                mix={mix}
-                onMix={apply}
-              />
-              {aw && (
-                <p className="text-xs text-muted-foreground">
-                  新音色的第二级压缩自动决定起音和释放，这两个旋钮只在经典音色下起作用。
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                两台压缩各压一点（例如第一台慢、整体平稳，第二台快、只抓峰值），比一台压很多更自然。
-              </p>
-              {listenButton('comp2', '第二级压缩')}
-              <LearnLinks module="comp2" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'parallel',
-                '并行压缩',
-                v.parallel.on,
-                (on) => setVocal('parallel', { on }),
-                `混入 ${Math.round(v.parallel.blend * 100)}%`,
-              )}
-            >
-              <Knobs
-                paths={[
-                  'vocal.parallel.thresholdDb',
-                  'vocal.parallel.ratio',
-                  'vocal.parallel.blend',
-                ]}
-                faded={aw ? ['vocal.parallel.thresholdDb', 'vocal.parallel.ratio'] : []}
-                mix={mix}
-                onMix={apply}
-              />
-              {aw && (
-                <p className="text-xs text-muted-foreground">
-                  新音色用固定的强压缩做并行，「阈值」「比例」只在经典音色下起作用；混合比例照常。
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                把一份压得很扁的人声混在原声下面：轻的地方被托起来、更有密度，响的地方仍保留原来的冲击。
-              </p>
-              {listenButton('parallel', '并行压缩')}
-              <LearnLinks module="parallel" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'saturation',
-                '饱和',
-                v.saturation.on,
-                (on) => setVocal('saturation', { on }),
-                `${{ tape: '磁带', tube: '电子管', hard: '硬削波' }[v.saturation.type]} · ${Math.round(v.saturation.drive * 100)}%`,
-              )}
-            >
-              <Controls
-                paths={['vocal.saturation.type', 'vocal.saturation.drive', 'vocal.saturation.mix']}
-                mix={mix}
-                onMix={apply}
-                cols={3}
-              />
-              <p className="text-xs text-muted-foreground">
-                加一点谐波：声音更暖、更密、在伴奏里更容易听到；开大就是失真效果。
-              </p>
-              {listenButton('saturation', '饱和')}
-              <LearnLinks module="saturation" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'mod',
-                '调制',
-                v.mod.on,
-                (on) => setVocal('mod', { on }),
-                `${{ chorus: '合唱', flanger: '镶边', phaser: '移相', doubler: '加倍' }[v.mod.type]} · ${Math.round(v.mod.mix * 100)}%`,
-              )}
-            >
-              <Controls
-                paths={['vocal.mod.type', 'vocal.mod.rate', 'vocal.mod.depth', 'vocal.mod.mix']}
-                mix={mix}
-                onMix={apply}
-              />
-              <p className="text-xs text-muted-foreground">
-                加倍让人声更宽、像唱了两遍；合唱更梦幻；镶边和移相是明显的"扫动"特效，适合点缀。
-              </p>
-              {listenButton('mod', '调制')}
-              <LearnLinks module="mod" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...panelProps('reverb', 'reverb')}
-              title="混响"
-              summary={v.reverb.on ? `干湿 ${Math.round(v.reverb.mix * 100)}%` : '已关闭'}
-              on={v.reverb.on}
-              onToggle={(on) => vocal({ reverb: { ...v.reverb, on } })}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <NumField
-                  label="房间大小"
-                  value={v.reverb.size}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  unit="%"
-                  percent
-                  digits={0}
-                  disabled={!v.reverb.on}
-                  onChange={(size) => vocal({ reverb: { ...v.reverb, size } })}
-                />
-                <NumField
-                  label="衰减时间"
-                  value={v.reverb.decay}
-                  min={0.2}
-                  max={8}
-                  step={0.1}
-                  unit="s"
-                  log
-                  digits={1}
-                  disabled={!v.reverb.on}
-                  onChange={(decay) => vocal({ reverb: { ...v.reverb, decay } })}
-                />
-                <NumField
-                  label="预延迟"
-                  value={v.reverb.preDelayMs}
-                  min={0}
-                  max={200}
-                  step={1}
-                  unit="ms"
-                  digits={0}
-                  disabled={!v.reverb.on}
-                  onChange={(preDelayMs) => vocal({ reverb: { ...v.reverb, preDelayMs } })}
-                />
-                <NumField
-                  label="干湿比（混响比例）"
-                  value={v.reverb.mix}
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  unit="%"
-                  percent
-                  digits={0}
-                  disabled={!v.reverb.on}
-                  onChange={(mix) => vocal({ reverb: { ...v.reverb, mix } })}
-                />
-              </div>
-              <Controls
-                paths={['vocal.reverb.type', 'vocal.reverb.lowCut', 'vocal.reverb.highCut']}
-                mix={mix}
-                onMix={apply}
-                cols={3}
-              />
-              <LearnLinks module="reverb" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...panelProps('delay', 'delay')}
-              title="延迟"
-              summary={
-                v.delay.on
-                  ? v.delay.sync
-                    ? `${v.delay.division} 同步`
-                    : `${Math.round(v.delay.timeMs)} ms`
-                  : '已关闭'
-              }
-              on={v.delay.on}
-              onToggle={(on) => vocal({ delay: { ...v.delay, on } })}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-3">
-                  <label className="flex items-center gap-2 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-[hsl(var(--primary-strong))]"
-                      checked={v.delay.sync}
-                      disabled={!v.delay.on}
-                      onChange={(e) => vocal({ delay: { ...v.delay, sync: e.target.checked } })}
-                    />
-                    按歌曲速度（{Math.round(bpm)} BPM）同步
-                  </label>
-                  {v.delay.sync ? (
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-muted-foreground">时值</span>
-                      <select
-                        aria-label="延迟时值"
-                        value={v.delay.division}
-                        disabled={!v.delay.on}
-                        onChange={(e) =>
-                          vocal({
-                            delay: {
-                              ...v.delay,
-                              division: e.target.value as MixSettings['vocal']['delay']['division'],
-                            },
-                          })
-                        }
-                        className={selectClass}
-                      >
-                        {DIVISIONS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="font-mono tabular-nums text-muted-foreground">
-                        {Math.round(delayMs(bpm, v.delay.division))} ms
-                      </span>
-                    </div>
-                  ) : (
+                  <NumField
+                    label="比率"
+                    value={v.comp.ratio}
+                    min={1}
+                    max={20}
+                    step={0.5}
+                    unit=":1"
+                    digits={1}
+                    disabled={!v.comp.on}
+                    onChange={(ratio) => vocal({ comp: { ...v.comp, ratio } })}
+                  />
+                  <div className={aw ? 'opacity-60' : undefined}>
                     <NumField
-                      label="延迟时间"
-                      value={v.delay.timeMs}
-                      min={20}
-                      max={2000}
-                      step={1}
+                      label="启动时间"
+                      value={v.comp.attackMs}
+                      min={0.1}
+                      max={200}
+                      step={0.1}
                       unit="ms"
                       log
-                      digits={0}
-                      disabled={!v.delay.on}
-                      onChange={(timeMs) => vocal({ delay: { ...v.delay, timeMs } })}
+                      digits={1}
+                      disabled={!v.comp.on}
+                      onChange={(attackMs) => vocal({ comp: { ...v.comp, attackMs } })}
                     />
-                  )}
-                </div>
-                <div className="space-y-4">
+                  </div>
                   <NumField
-                    label="回授（重复次数）"
-                    value={v.delay.feedback}
-                    min={0}
-                    max={0.9}
-                    step={0.01}
-                    unit="%"
-                    percent
+                    label="释放时间"
+                    value={v.comp.releaseMs}
+                    min={10}
+                    max={2000}
+                    step={1}
+                    unit="ms"
+                    log
                     digits={0}
-                    disabled={!v.delay.on}
-                    onChange={(feedback) => vocal({ delay: { ...v.delay, feedback } })}
+                    disabled={!v.comp.on}
+                    onChange={(releaseMs) => vocal({ comp: { ...v.comp, releaseMs } })}
                   />
                   <NumField
-                    label="干湿比（延迟比例）"
-                    value={v.delay.mix}
+                    label="补偿增益"
+                    value={v.comp.makeupDb}
+                    min={0}
+                    max={24}
+                    step={0.5}
+                    unit="dB"
+                    disabled={!v.comp.on}
+                    onChange={(makeupDb) => vocal({ comp: { ...v.comp, makeupDb } })}
+                  />
+                </div>
+                {aw && (
+                  <p className="text-xs text-muted-foreground">
+                    新音色的压缩器会按音乐自动决定起音，「起音」只在经典音色下起作用。
+                  </p>
+                )}
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('deess', 'deess')}
+                title="齿音消除"
+                summary={v.deEss.on ? formatHz(v.deEss.freq) : '已关闭'}
+                on={v.deEss.on}
+                onToggle={(on) => vocal({ deEss: { ...v.deEss, on } })}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <NumField
+                    label="频率"
+                    value={v.deEss.freq}
+                    min={3000}
+                    max={12000}
+                    step={10}
+                    unit="Hz"
+                    log
+                    digits={0}
+                    disabled={!v.deEss.on}
+                    onChange={(freq) => vocal({ deEss: { ...v.deEss, freq } })}
+                  />
+                  <NumField
+                    label="强度"
+                    value={v.deEss.amountDb}
+                    min={0}
+                    max={12}
+                    step={0.5}
+                    unit="dB"
+                    disabled={!v.deEss.on}
+                    onChange={(amountDb) => vocal({ deEss: { ...v.deEss, amountDb } })}
+                  />
+                  <div className={aw ? 'opacity-60' : undefined}>
+                    <NumField
+                      label="阈值（齿音超过它才压）"
+                      value={v.deEss.thresholdDb}
+                      min={-60}
+                      max={0}
+                      step={0.5}
+                      unit="dB"
+                      disabled={!v.deEss.on}
+                      onChange={(thresholdDb) => vocal({ deEss: { ...v.deEss, thresholdDb } })}
+                    />
+                  </div>
+                </div>
+                {aw && (
+                  <p className="text-xs text-muted-foreground">
+                    新音色的齿音消除会自己找齿音，「阈值」只在经典音色下起作用。
+                  </p>
+                )}
+                <LearnLinks module="deess" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'dynEq',
+                  '动态 EQ',
+                  v.dynEq.on,
+                  (on) => setVocal('dynEq', { on }),
+                  `${formatHz(v.dynEq.freq)} 最多 −${v.dynEq.maxCutDb} dB`,
+                )}
+              >
+                <Controls
+                  paths={[
+                    'vocal.dynEq.freq',
+                    'vocal.dynEq.q',
+                    'vocal.dynEq.thresholdDb',
+                    'vocal.dynEq.ratio',
+                    'vocal.dynEq.maxCutDb',
+                  ]}
+                  mix={mix}
+                  onMix={apply}
+                  cols={3}
+                />
+                <p className="text-xs text-muted-foreground">
+                  只在某个频段"冒出来"的时候才衰减它（比如低音时的轰、高音时的刺），平时不动。
+                </p>
+                {listenButton('dynEq', '动态 EQ')}
+                <LearnLinks module="dynEq" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'comp2',
+                  '第二级压缩',
+                  v.comp2.on,
+                  (on) => setVocal('comp2', { on }),
+                  `${formatDb(v.comp2.thresholdDb)} · ${v.comp2.ratio}:1`,
+                )}
+              >
+                <Knobs
+                  paths={[
+                    'vocal.comp2.thresholdDb',
+                    'vocal.comp2.ratio',
+                    'vocal.comp2.attackMs',
+                    'vocal.comp2.releaseMs',
+                    'vocal.comp2.makeupDb',
+                  ]}
+                  faded={aw ? ['vocal.comp2.attackMs', 'vocal.comp2.releaseMs'] : []}
+                  mix={mix}
+                  onMix={apply}
+                />
+                {aw && (
+                  <p className="text-xs text-muted-foreground">
+                    新音色的第二级压缩自动决定起音和释放，这两个旋钮只在经典音色下起作用。
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  两台压缩各压一点（例如第一台慢、整体平稳，第二台快、只抓峰值），比一台压很多更自然。
+                </p>
+                {listenButton('comp2', '第二级压缩')}
+                <LearnLinks module="comp2" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'parallel',
+                  '并行压缩',
+                  v.parallel.on,
+                  (on) => setVocal('parallel', { on }),
+                  `混入 ${Math.round(v.parallel.blend * 100)}%`,
+                )}
+              >
+                <Knobs
+                  paths={[
+                    'vocal.parallel.thresholdDb',
+                    'vocal.parallel.ratio',
+                    'vocal.parallel.blend',
+                  ]}
+                  faded={aw ? ['vocal.parallel.thresholdDb', 'vocal.parallel.ratio'] : []}
+                  mix={mix}
+                  onMix={apply}
+                />
+                {aw && (
+                  <p className="text-xs text-muted-foreground">
+                    新音色用固定的强压缩做并行，「阈值」「比例」只在经典音色下起作用；混合比例照常。
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  把一份压得很扁的人声混在原声下面：轻的地方被托起来、更有密度，响的地方仍保留原来的冲击。
+                </p>
+                {listenButton('parallel', '并行压缩')}
+                <LearnLinks module="parallel" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'saturation',
+                  '饱和',
+                  v.saturation.on,
+                  (on) => setVocal('saturation', { on }),
+                  `${{ tape: '磁带', tube: '电子管', hard: '硬削波' }[v.saturation.type]} · ${Math.round(v.saturation.drive * 100)}%`,
+                )}
+              >
+                <Controls
+                  paths={[
+                    'vocal.saturation.type',
+                    'vocal.saturation.drive',
+                    'vocal.saturation.mix',
+                  ]}
+                  mix={mix}
+                  onMix={apply}
+                  cols={3}
+                />
+                <p className="text-xs text-muted-foreground">
+                  加一点谐波：声音更暖、更密、在伴奏里更容易听到；开大就是失真效果。
+                </p>
+                {listenButton('saturation', '饱和')}
+                <LearnLinks module="saturation" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'mod',
+                  '调制',
+                  v.mod.on,
+                  (on) => setVocal('mod', { on }),
+                  `${{ chorus: '合唱', flanger: '镶边', phaser: '移相', doubler: '加倍' }[v.mod.type]} · ${Math.round(v.mod.mix * 100)}%`,
+                )}
+              >
+                <Controls
+                  paths={['vocal.mod.type', 'vocal.mod.rate', 'vocal.mod.depth', 'vocal.mod.mix']}
+                  mix={mix}
+                  onMix={apply}
+                />
+                <p className="text-xs text-muted-foreground">
+                  加倍让人声更宽、像唱了两遍；合唱更梦幻；镶边和移相是明显的"扫动"特效，适合点缀。
+                </p>
+                {listenButton('mod', '调制')}
+                <LearnLinks module="mod" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('reverb', 'reverb')}
+                title="混响"
+                summary={v.reverb.on ? `干湿 ${Math.round(v.reverb.mix * 100)}%` : '已关闭'}
+                on={v.reverb.on}
+                onToggle={(on) => vocal({ reverb: { ...v.reverb, on } })}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <NumField
+                    label="房间大小"
+                    value={v.reverb.size}
                     min={0}
                     max={1}
                     step={0.01}
                     unit="%"
                     percent
                     digits={0}
-                    disabled={!v.delay.on}
-                    onChange={(mix) => vocal({ delay: { ...v.delay, mix } })}
+                    disabled={!v.reverb.on}
+                    onChange={(size) => vocal({ reverb: { ...v.reverb, size } })}
+                  />
+                  <NumField
+                    label="衰减时间"
+                    value={v.reverb.decay}
+                    min={0.2}
+                    max={8}
+                    step={0.1}
+                    unit="s"
+                    log
+                    digits={1}
+                    disabled={!v.reverb.on}
+                    onChange={(decay) => vocal({ reverb: { ...v.reverb, decay } })}
+                  />
+                  <NumField
+                    label="预延迟"
+                    value={v.reverb.preDelayMs}
+                    min={0}
+                    max={200}
+                    step={1}
+                    unit="ms"
+                    digits={0}
+                    disabled={!v.reverb.on}
+                    onChange={(preDelayMs) => vocal({ reverb: { ...v.reverb, preDelayMs } })}
+                  />
+                  <NumField
+                    label="干湿比（混响比例）"
+                    value={v.reverb.mix}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    unit="%"
+                    percent
+                    digits={0}
+                    disabled={!v.reverb.on}
+                    onChange={(mix) => vocal({ reverb: { ...v.reverb, mix } })}
                   />
                 </div>
-              </div>
-              <Controls
-                paths={['vocal.delay.pingPong', 'vocal.delay.highCut']}
-                mix={mix}
-                onMix={apply}
-              />
-              <LearnLinks module="delay" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'autoLevel',
-                '逐句音量平衡',
-                v.autoLevel.on,
-                (on) => setVocal('autoLevel', { on }),
-                `力度 ${Math.round(v.autoLevel.strength * 100)}%`,
-              )}
-            >
-              <Controls paths={['vocal.autoLevel.strength']} mix={mix} onMix={apply} />
-              <p className="text-xs text-muted-foreground">
-                像录音师"推推子"一样：把太轻的句子推上来、太响的拉下去，让压缩不用那么重。
-              </p>
-              <PhraseOffsets mix={mix} onMix={apply} phrases={phrases} />
-              {listenButton('autoLevel', '逐句音量平衡')}
-              <LearnLinks module="autoLevel" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...extraPanel(
-                'tune',
-                '音高修正（实验）',
-                v.tune.on,
-                (on) => setVocal('tune', { on }),
-                `力度 ${Math.round(v.tune.amount * 100)}%`,
-              )}
-            >
-              <TuneControls
-                mix={mix}
-                onMix={apply}
-                hasReference={!!props.refNotes?.length}
-                stats={prepping ? null : prepStats(rawVoice, mix)}
-              />
-              {listenButton('tune', '音高修正')}
-              <LearnLinks module="tune" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...panelProps('balance', 'balance')}
-              title="平衡"
-              summary={`人声 ${formatDb(v.gainDb)} · ${formatPan(v.pan)} · 伴奏 ${formatDb(mix.backing.gainDb)}`}
-              on={null}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <NumField
-                  label="人声音量"
-                  value={v.gainDb}
-                  min={-24}
-                  max={12}
-                  step={0.5}
-                  unit="dB"
-                  onChange={(gainDb) => vocal({ gainDb })}
+                <Controls
+                  paths={['vocal.reverb.type', 'vocal.reverb.lowCut', 'vocal.reverb.highCut']}
+                  mix={mix}
+                  onMix={apply}
+                  cols={3}
                 />
-                <NumField
-                  label="人声声像（负数偏左，正数偏右）"
-                  value={v.pan}
-                  min={-1}
-                  max={1}
-                  step={0.01}
-                  unit="%"
-                  percent
-                  digits={0}
-                  onChange={(pan) => vocal({ pan })}
+                <LearnLinks module="reverb" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('delay', 'delay')}
+                title="延迟"
+                summary={
+                  v.delay.on
+                    ? v.delay.sync
+                      ? `${v.delay.division} 同步`
+                      : `${Math.round(v.delay.timeMs)} ms`
+                    : '已关闭'
+                }
+                on={v.delay.on}
+                onToggle={(on) => vocal({ delay: { ...v.delay, on } })}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-3">
+                    <label className="flex items-center gap-2 text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[hsl(var(--primary-strong))]"
+                        checked={v.delay.sync}
+                        disabled={!v.delay.on}
+                        onChange={(e) => vocal({ delay: { ...v.delay, sync: e.target.checked } })}
+                      />
+                      按歌曲速度（{Math.round(bpm)} BPM）同步
+                    </label>
+                    {v.delay.sync ? (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground">时值</span>
+                        <select
+                          aria-label="延迟时值"
+                          value={v.delay.division}
+                          disabled={!v.delay.on}
+                          onChange={(e) =>
+                            vocal({
+                              delay: {
+                                ...v.delay,
+                                division: e.target
+                                  .value as MixSettings['vocal']['delay']['division'],
+                              },
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          {DIVISIONS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="font-mono tabular-nums text-muted-foreground">
+                          {Math.round(delayMs(bpm, v.delay.division))} ms
+                        </span>
+                      </div>
+                    ) : (
+                      <NumField
+                        label="延迟时间"
+                        value={v.delay.timeMs}
+                        min={20}
+                        max={2000}
+                        step={1}
+                        unit="ms"
+                        log
+                        digits={0}
+                        disabled={!v.delay.on}
+                        onChange={(timeMs) => vocal({ delay: { ...v.delay, timeMs } })}
+                      />
+                    )}
+                  </div>
+                  <div className="space-y-4">
+                    <NumField
+                      label="回授（重复次数）"
+                      value={v.delay.feedback}
+                      min={0}
+                      max={0.9}
+                      step={0.01}
+                      unit="%"
+                      percent
+                      digits={0}
+                      disabled={!v.delay.on}
+                      onChange={(feedback) => vocal({ delay: { ...v.delay, feedback } })}
+                    />
+                    <NumField
+                      label="干湿比（延迟比例）"
+                      value={v.delay.mix}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      unit="%"
+                      percent
+                      digits={0}
+                      disabled={!v.delay.on}
+                      onChange={(mix) => vocal({ delay: { ...v.delay, mix } })}
+                    />
+                  </div>
+                </div>
+                <Controls
+                  paths={['vocal.delay.pingPong', 'vocal.delay.highCut']}
+                  mix={mix}
+                  onMix={apply}
                 />
-                <NumField
-                  label="伴奏音量"
-                  value={mix.backing.gainDb}
-                  min={-24}
-                  max={12}
-                  step={0.5}
-                  unit="dB"
-                  onChange={(gainDb) => backingPatch({ gainDb })}
-                />
-              </div>
-              <div className="space-y-3 rounded-xl bg-muted/30 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-foreground">伴奏 EQ</span>
+                <LearnLinks module="delay" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...extraPanel(
+                  'autoLevel',
+                  '逐句音量平衡',
+                  v.autoLevel.on,
+                  (on) => setVocal('autoLevel', { on }),
+                  `力度 ${Math.round(v.autoLevel.strength * 100)}%`,
+                )}
+              >
+                <Controls paths={['vocal.autoLevel.strength']} mix={mix} onMix={apply} />
+                <p className="text-xs text-muted-foreground">
+                  像录音师"推推子"一样：把太轻的句子推上来、太响的拉下去，让压缩不用那么重。
+                </p>
+                <PhraseOffsets mix={mix} onMix={apply} phrases={phrases} />
+                {listenButton('autoLevel', '逐句音量平衡')}
+                <LearnLinks module="autoLevel" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('balance', 'balance')}
+                title="平衡"
+                summary={`人声 ${formatDb(v.gainDb)} · ${formatPan(v.pan)} · 伴奏 ${formatDb(mix.backing.gainDb)}`}
+                on={null}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <NumField
+                    label="人声音量"
+                    value={v.gainDb}
+                    min={-24}
+                    max={12}
+                    step={0.5}
+                    unit="dB"
+                    onChange={(gainDb) => vocal({ gainDb })}
+                  />
+                  <NumField
+                    label="人声声像（负数偏左，正数偏右）"
+                    value={v.pan}
+                    min={-1}
+                    max={1}
+                    step={0.01}
+                    unit="%"
+                    percent
+                    digits={0}
+                    onChange={(pan) => vocal({ pan })}
+                  />
+                  <NumField
+                    label="伴奏音量"
+                    value={mix.backing.gainDb}
+                    min={-24}
+                    max={12}
+                    step={0.5}
+                    unit="dB"
+                    onChange={(gainDb) => backingPatch({ gainDb })}
+                  />
+                </div>
+                <div className="space-y-3 rounded-xl bg-muted/30 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-foreground">伴奏 EQ</span>
+                    <OnSwitch
+                      checked={mix.backing.eq.on}
+                      onChange={(on) => backingPatch({ eq: { ...mix.backing.eq, on } })}
+                      label="伴奏 EQ 开关"
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <NumField
+                      label="低频（120 Hz 以下）"
+                      value={mix.backing.eq.lowDb}
+                      min={-15}
+                      max={15}
+                      step={0.5}
+                      unit="dB"
+                      disabled={!mix.backing.eq.on}
+                      onChange={(lowDb) => backingPatch({ eq: { ...mix.backing.eq, lowDb } })}
+                    />
+                    <NumField
+                      label="中频（1 kHz）"
+                      value={mix.backing.eq.midDb}
+                      min={-15}
+                      max={15}
+                      step={0.5}
+                      unit="dB"
+                      disabled={!mix.backing.eq.on}
+                      onChange={(midDb) => backingPatch({ eq: { ...mix.backing.eq, midDb } })}
+                    />
+                    <NumField
+                      label="高频（8 kHz 以上）"
+                      value={mix.backing.eq.highDb}
+                      min={-15}
+                      max={15}
+                      step={0.5}
+                      unit="dB"
+                      disabled={!mix.backing.eq.on}
+                      onChange={(highDb) => backingPatch({ eq: { ...mix.backing.eq, highDb } })}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-3 rounded-xl bg-muted/30 p-3">
+                  <p className="text-sm font-medium">给人声让位置</p>
+                  <Controls
+                    paths={['backing.duck.on', 'backing.duck.amountDb', 'backing.duck.releaseMs']}
+                    mix={mix}
+                    onMix={apply}
+                    cols={3}
+                  />
+                  <Controls
+                    paths={['backing.pocket.on', 'backing.pocket.freq', 'backing.pocket.amountDb']}
+                    mix={mix}
+                    onMix={apply}
+                    cols={3}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    {listenButton('duck', '伴奏让位')}
+                    {listenButton('pocket', '中频凹陷')}
+                  </div>
+                  <LearnLinks module="duck" />
+                  <LearnLinks module="pocket" />
+                </div>
+                <StemLevels names={backingNames} mix={mix} onMix={apply} />
+                <LearnLinks module="balance" />
+              </ModulePanel>
+
+              <ModulePanel
+                {...panelProps('master')}
+                title="母线"
+                summary={`${mix.master.limiter ? '限幅器开' : '限幅器关'} · ${formatDb(mix.master.gainDb)}`}
+                on={null}
+              >
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-foreground">限幅器（防止爆音）</span>
                   <OnSwitch
-                    checked={mix.backing.eq.on}
-                    onChange={(on) => backingPatch({ eq: { ...mix.backing.eq, on } })}
-                    label="伴奏 EQ 开关"
+                    checked={mix.master.limiter}
+                    onChange={(limiter) => masterPatch({ limiter })}
+                    label="限幅器开关"
                   />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <NumField
-                    label="低频（120 Hz 以下）"
-                    value={mix.backing.eq.lowDb}
-                    min={-15}
-                    max={15}
-                    step={0.5}
-                    unit="dB"
-                    disabled={!mix.backing.eq.on}
-                    onChange={(lowDb) => backingPatch({ eq: { ...mix.backing.eq, lowDb } })}
-                  />
-                  <NumField
-                    label="中频（1 kHz）"
-                    value={mix.backing.eq.midDb}
-                    min={-15}
-                    max={15}
-                    step={0.5}
-                    unit="dB"
-                    disabled={!mix.backing.eq.on}
-                    onChange={(midDb) => backingPatch({ eq: { ...mix.backing.eq, midDb } })}
-                  />
-                  <NumField
-                    label="高频（8 kHz 以上）"
-                    value={mix.backing.eq.highDb}
-                    min={-15}
-                    max={15}
-                    step={0.5}
-                    unit="dB"
-                    disabled={!mix.backing.eq.on}
-                    onChange={(highDb) => backingPatch({ eq: { ...mix.backing.eq, highDb } })}
-                  />
-                </div>
-              </div>
-              <div className="space-y-3 rounded-xl bg-muted/30 p-3">
-                <p className="text-sm font-medium">给人声让位置</p>
-                <Controls
-                  paths={['backing.duck.on', 'backing.duck.amountDb', 'backing.duck.releaseMs']}
-                  mix={mix}
-                  onMix={apply}
-                  cols={3}
+                <NumField
+                  label="总输出音量"
+                  value={mix.master.gainDb}
+                  min={-24}
+                  max={12}
+                  step={0.5}
+                  unit="dB"
+                  onChange={(gainDb) => masterPatch({ gainDb })}
                 />
-                <Controls
-                  paths={['backing.pocket.on', 'backing.pocket.freq', 'backing.pocket.amountDb']}
-                  mix={mix}
-                  onMix={apply}
-                  cols={3}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {listenButton('duck', '伴奏让位')}
-                  {listenButton('pocket', '中频凹陷')}
-                </div>
-                <LearnLinks module="duck" />
-                <LearnLinks module="pocket" />
-              </div>
-              <StemLevels names={backingNames} mix={mix} onMix={apply} />
-              <LearnLinks module="balance" />
-            </ModulePanel>
-
-            <ModulePanel
-              {...panelProps('master')}
-              title="母线"
-              summary={`${mix.master.limiter ? '限幅器开' : '限幅器关'} · ${formatDb(mix.master.gainDb)}`}
-              on={null}
-            >
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="text-foreground">限幅器（防止爆音）</span>
-                <OnSwitch
-                  checked={mix.master.limiter}
-                  onChange={(limiter) => masterPatch({ limiter })}
-                  label="限幅器开关"
-                />
-              </div>
-              <NumField
-                label="总输出音量"
-                value={mix.master.gainDb}
-                min={-24}
-                max={12}
-                step={0.5}
-                unit="dB"
-                onChange={(gainDb) => masterPatch({ gainDb })}
-              />
-              <Controls paths={['master.ceilingDb']} mix={mix} onMix={apply} />
-              <LoudnessTarget mix={mix} onMix={apply} />
-              <div className="space-y-3 rounded-xl bg-muted/30 p-3">
-                <Controls
-                  paths={[
-                    'master.multiband.on',
-                    'master.multiband.lowHz',
-                    'master.multiband.highHz',
-                  ]}
-                  mix={mix}
-                  onMix={apply}
-                  cols={3}
-                />
-                {mix.master.multiband.on && (
+                <Controls paths={['master.ceilingDb']} mix={mix} onMix={apply} />
+                <LoudnessTarget mix={mix} onMix={apply} />
+                <div className="space-y-3 rounded-xl bg-muted/30 p-3">
                   <Controls
                     paths={[
-                      'master.multiband.bands.0.thresholdDb',
-                      'master.multiband.bands.0.ratio',
-                      'master.multiband.bands.1.thresholdDb',
-                      'master.multiband.bands.1.ratio',
-                      'master.multiband.bands.2.thresholdDb',
-                      'master.multiband.bands.2.ratio',
+                      'master.multiband.on',
+                      'master.multiband.lowHz',
+                      'master.multiband.highHz',
                     ]}
                     mix={mix}
                     onMix={apply}
+                    cols={3}
                   />
-                )}
-                {listenButton('multiband', '多段压缩')}
-              </div>
-              <div className="space-y-3 rounded-xl bg-muted/30 p-3">
-                <Controls
-                  paths={['master.width.on', 'master.width.amount']}
-                  mix={mix}
-                  onMix={apply}
-                />
-                {listenButton('width', '立体声宽度')}
-              </div>
-              <LearnLinks module="master" />
-            </ModulePanel>
-          </div>
+                  {mix.master.multiband.on && (
+                    <Controls
+                      paths={[
+                        'master.multiband.bands.0.thresholdDb',
+                        'master.multiband.bands.0.ratio',
+                        'master.multiband.bands.1.thresholdDb',
+                        'master.multiband.bands.1.ratio',
+                        'master.multiband.bands.2.thresholdDb',
+                        'master.multiband.bands.2.ratio',
+                      ]}
+                      mix={mix}
+                      onMix={apply}
+                    />
+                  )}
+                  {listenButton('multiband', '多段压缩')}
+                </div>
+                <div className="space-y-3 rounded-xl bg-muted/30 p-3">
+                  <Controls
+                    paths={['master.width.on', 'master.width.amount']}
+                    mix={mix}
+                    onMix={apply}
+                  />
+                  {listenButton('width', '立体声宽度')}
+                </div>
+                <LearnLinks module="master" />
+              </ModulePanel>
+            </div>
 
-          <SuggestionsPanel voice={voice} backing={backing} mix={mix} onMix={apply} />
+            <SuggestionsPanel voice={voice} backing={backing} mix={mix} onMix={apply} />
 
-          <EarQuiz
-            player={player}
-            mix={mix}
-            getRegion={() => previewRegion(total, range, QUIZ_MAX_SEC)}
-          />
-        </>
-      )}
+            <EarQuiz
+              player={player}
+              mix={mix}
+              getRegion={() => previewRegion(total, range, QUIZ_MAX_SEC)}
+            />
+          </>
+        ))}
 
       {/* Export */}
       <section className="space-y-3 rounded-3xl border border-border/80 bg-card p-5">
         <h3 className="font-semibold text-foreground">导出</h3>
-        {!canExport && (
+        {!rawVoice && (
           <p className="text-sm text-muted-foreground">
             先在「完整版」里合成你的人声。（仍可单独导出伴奏。）
           </p>
@@ -1595,9 +1680,7 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
             {busy}…
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          翻唱使用的是原曲伴奏，仅供个人练习，请勿公开发布。
-        </p>
+        <p className="text-xs text-muted-foreground">请确认使用的伴奏与录音具备所需的发布许可。</p>
       </section>
 
       {guide && !modular && (
@@ -1642,6 +1725,6 @@ export function MixDesk(props: MixDeskProps): JSX.Element {
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   )
 }

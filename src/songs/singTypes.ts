@@ -76,7 +76,7 @@ export interface MixSettings {
      * pitch line); `range` = largest pull in semitones (farther = sung on
      * purpose, left alone); `gaps` = what to do where the original has no note.
      */
-    tune: { on: boolean; amount: number; speedMs: number; scale: 'chromatic' | 'key' | 'reference'; keyTonic: number; mode: 'major' | 'minor'; range: number; gaps: 'keep' | 'nearest' }
+    tune: { edits?: Array<{startMs:number;endMs:number;cents:number|null}>; tolerance?:number; on: boolean; amount: number; speedMs: number; scale: 'chromatic' | 'key' | 'reference'; keyTonic: number; mode: 'major' | 'minor'; range: number; gaps: 'keep' | 'nearest' }
   }
   backing: {
     gainDb: number

@@ -372,6 +372,8 @@ export function clampMix(input: MixSettings): MixSettings {
         keyTonic: Math.round(c(tune.keyTonic, 0, 11)),
         mode: pick(tune.mode, ['major', 'minor'] as const, 'major'),
         range: c(tune.range, 0.5, 6),
+        ...(Number.isFinite(tune.tolerance)?{tolerance:c(tune.tolerance!,0,30)}:{}),
+        ...(Array.isArray(tune.edits)&&tune.edits.length?{edits:tune.edits.filter(e=>e&&Number.isFinite(e.startMs)&&Number.isFinite(e.endMs)&&e.startMs>=0&&e.endMs>e.startMs&&(e.cents===null||Number.isFinite(e.cents))).slice(-120).map(e=>({startMs:e.startMs,endMs:e.endMs,cents:e.cents===null?null:c(e.cents,-200,200)}))}:{}),
         gaps: pick(tune.gaps, ['keep', 'nearest'] as const, 'keep'),
       },
     },

@@ -154,7 +154,7 @@ export function TuneControls({ mix, onMix, hasReference = false, stats }: { mix:
         <select value={t.scale} onChange={(e) => patch({ scale: e.target.value as typeof t.scale })} className="focus-ring h-8 rounded-lg border border-border bg-background px-2 text-xs">
           <option value="chromatic">最近的半音（不限调）</option>
           <option value="key">只用这首歌的调内音</option>
-          {hasReference && <option value="reference">原唱的音（整首对齐）</option>}
+          {(hasReference||t.scale==='reference') && <option value="reference" disabled={!hasReference}>{hasReference?'原唱的音（整首对齐）':'缺少原唱，请切换目标'}</option>}
         </select>
         {t.scale === 'reference' && (
           <select value={t.gaps} onChange={(e) => patch({ gaps: e.target.value as typeof t.gaps })} className="focus-ring h-8 rounded-lg border border-border bg-background px-2 text-xs" aria-label="原唱没有音的地方">
@@ -185,11 +185,11 @@ export function TuneControls({ mix, onMix, hasReference = false, stats }: { mix:
       {t.on && stats && stats.frames > 0 && (
         <p className="num rounded-lg bg-muted/40 px-2 py-1.5 text-xs">
           修正了 {Math.round((stats.corrected / stats.frames) * 100)}% 的唱段
-          {stats.corrected > 0 ? `，平均偏差 ${Math.round(stats.centsBefore / stats.corrected)} → ${Math.round(stats.centsAfter / stats.corrected)} 音分` : ''}
-          {stats.skipped > 0 ? `；${Math.round((stats.skipped / stats.frames) * 100)}% 没动（${t.scale === 'reference' ? '原唱没有音或离得太远' : '离目标太远'}）` : ''}
+          {stats.corrected > 0 ? `，目标偏差估算 ${Math.round(stats.centsBefore / stats.corrected)} → ${Math.round(stats.centsAfter / stats.corrected)} 音分` : ''}
+          {stats.skipped > 0 ? `；${Math.round((stats.skipped / stats.frames) * 100)}% 未自动修正（${t.scale === 'reference' ? '原唱空白、局部手动或保护区间' : '保留细微偏差、手动调整或离目标太远'}）` : ''}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">实验功能：在这台电脑上离线处理，长歌需要几秒。力度别太大、速度别太快，否则会有明显的"电音"感；它只能把音拉近，不能代替把歌唱准。</p>
+      <p className="text-xs text-muted-foreground">离线处理单声部人声。颤音变平或滑音生硬时，可降低力度、放慢修正速度，或选中该段保留原音。</p>
     </div>
   )
 }
